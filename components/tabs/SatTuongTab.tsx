@@ -779,21 +779,10 @@ export default function SatTuongTab({
                         </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                        {canManageSheet && (
-                            <button
-                                type="button"
-                                onClick={() => setActiveSubTab('sheet')}
-                                className="px-4 py-2.5 rounded-2xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/60 text-emerald-200 text-xs font-black cursor-pointer transition-all shadow-[0_0_15px_rgba(16,185,129,0.2)]"
-                            >
-                                📝 Mở Bảng Sheet Nhập Liệu
-                            </button>
-                        )}
-                        <div className="bg-black/50 border border-zinc-800 rounded-2xl px-4 py-2 text-right shrink-0">
-                            <div className="text-[10px] text-zinc-400 font-bold uppercase">Tiến Độ Vòng Xoay Boss</div>
-                            <div className="text-sm font-mono font-black text-amber-300 mt-0.5">
-                                {totalUsed} Đã Sát Phạt • Còn {totalPool} Trong Bể
-                            </div>
+                    <div className="bg-black/50 border border-zinc-800 rounded-2xl px-4 py-2 text-right shrink-0">
+                        <div className="text-[10px] text-zinc-400 font-bold uppercase">Tiến Độ Vòng Xoay Boss</div>
+                        <div className="text-sm font-mono font-black text-amber-300 mt-0.5">
+                            {totalUsed} Đã Sát Phạt • Còn {totalPool} Trong Bể
                         </div>
                     </div>
                 </div>
@@ -848,20 +837,20 @@ export default function SatTuongTab({
                         <span>Chiến Báo Tuần &amp; Tốc Độ Boss ({battleHistory.length})</span>
                     </button>
 
-                    <button
-                        type="button"
-                        onClick={() => setActiveSubTab('sheet')}
-                        className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 ${
-                            activeSubTab === 'sheet'
-                                ? 'bg-gradient-to-r from-emerald-500 to-teal-600 text-zinc-950 shadow-[0_0_15px_rgba(16,185,129,0.4)]'
-                                : canManageSheet
-                                    ? 'bg-emerald-950/40 text-emerald-300 hover:text-white border border-emerald-500/40'
-                                    : 'bg-black/40 text-zinc-400 hover:text-white border border-zinc-800'
-                        }`}
-                    >
-                        <span>📊</span>
-                        <span>Bảng Sheet ({activeMonthTitle})</span>
-                    </button>
+                    {canManageSheet && (
+                        <button
+                            type="button"
+                            onClick={() => setActiveSubTab('sheet')}
+                            className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 ${
+                                activeSubTab === 'sheet'
+                                    ? 'bg-gradient-to-r from-emerald-500 to-teal-600 text-zinc-950 shadow-[0_0_15px_rgba(16,185,129,0.4)]'
+                                    : 'bg-emerald-950/40 text-emerald-300 hover:text-white border border-emerald-500/40'
+                            }`}
+                        >
+                            <span>📊</span>
+                            <span>Bảng Sheet ({activeMonthTitle})</span>
+                        </button>
+                    )}
 
                     <button
                         type="button"
@@ -935,8 +924,8 @@ export default function SatTuongTab({
                 </div>
             )}
 
-            {/* 🔴 3S. BẢNG SHEET NHẬP LIỆU TRỰC TIẾP TRÊN WEB */}
-            {activeSubTab === 'sheet' && (
+            {/* 🔴 3S. BẢNG SHEET NHẬP LIỆU TRỰC TIẾP TRÊN WEB (CHỈ CÁN BỘ & BANG CHỦ) */}
+            {canManageSheet && activeSubTab === 'sheet' && (
                 <SatTuongSheetView
                     sheetDoc={sheetDoc}
                     selectedMonth={selectedMonthSheet}

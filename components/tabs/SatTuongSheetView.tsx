@@ -498,7 +498,7 @@ export default function SatTuongSheetView({
     };
 
     const handleOpenNewMonth = async () => {
-        if (!sheetDoc || !canEdit) return;
+        if (!sheetDoc || !isMaster) return;
         const currentActive = sheetDoc.months?.[sheetDoc.activeMonthKey];
         const baseYear = currentActive?.year || new Date().getFullYear();
         const baseMonth = currentActive?.monthNum || (new Date().getMonth() + 1);
@@ -805,7 +805,7 @@ export default function SatTuongSheetView({
                             ✏️ Thêm Tên Ngoài
                         </button>
 
-                        {isActiveMonth && (
+                        {isMaster && isActiveMonth && (
                             <button
                                 type="button"
                                 onClick={handleOpenNewMonth}
