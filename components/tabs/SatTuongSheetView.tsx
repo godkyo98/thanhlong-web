@@ -179,25 +179,26 @@ export default function SatTuongSheetView({
 
         if (prioritizeActive) {
             matched.sort((a, b) => {
-                // 1. Pinned / newly added rows at top (most recently added first)
-                const aPinned = a.pinOrder !== -1;
-                const bPinned = b.pinOrder !== -1;
-                if (aPinned !== bPinned) return aPinned ? -1 : 1;
-                if (aPinned && bPinned && a.pinOrder !== b.pinOrder) return b.pinOrder - a.pinOrder;
-
-                // 2. Anyone with >= 1 time above empty rows
                 const aHas = a.filledCount > 0;
                 const bHas = b.filledCount > 0;
+
+                // 1. Anyone with >= 1 time goes into the active timed section first
                 if (aHas !== bHas) return aHas ? -1 : 1;
 
-                // 3. Within active group: higher monthly points -> more bosses cleared -> alphabetical
+                // 2. Within active timed group: higher monthly points -> more bosses cleared -> alphabetical
                 if (aHas && bHas) {
                     if (b.monthlyPts !== a.monthlyPts) return b.monthlyPts - a.monthlyPts;
                     if (b.filledCount !== a.filledCount) return b.filledCount - a.filledCount;
                     return a.displayName.localeCompare(b.displayName, 'vi');
                 }
 
-                // 4. Empty rows: keep original order
+                // 3. Within empty (0 times) group: newly added rows go to the very bottom
+                const aPinned = a.pinOrder !== -1;
+                const bPinned = b.pinOrder !== -1;
+                if (aPinned !== bPinned) return aPinned ? 1 : -1;
+                if (aPinned && bPinned && a.pinOrder !== b.pinOrder) return a.pinOrder - b.pinOrder;
+
+                // 4. Remaining empty rows: keep original order
                 return a.originalIdx - b.originalIdx;
             });
         }
@@ -289,6 +290,10 @@ export default function SatTuongSheetView({
             }
             return { ...r, cells: nextCells };
         });
+
+        if (normalized !== '') {
+            setPinnedRowIds((prev) => prev.filter((id) => id !== row.rowId));
+        }
 
         await persistMonth({ ...selectedMonth, rows: nextRows }, {
             msg: `Đã lưu ô ${row.name} (${normalized || 'xóa'})`
@@ -458,9 +463,9 @@ export default function SatTuongSheetView({
         setPinnedRowIds((prev) => [...prev, newRow.rowId]);
         await persistMonth({
             ...selectedMonth,
-            rows: [newRow, ...selectedMonth.rows]
+            rows: [...selectedMonth.rows, newRow]
         }, {
-            msg: `Đã thêm "${raw}" lên đầu bảng`
+            msg: `Đã thêm "${raw}" xuống cuối bảng`
         });
         setNewRowName('');
         setShowAddRow(false);
@@ -950,7 +955,7 @@ export default function SatTuongSheetView({
                                                 onClick={() => addPersonAndFocus(searchQuery.trim(), true)}
                                                 className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-black cursor-pointer transition-all shadow-lg"
                                             >
-                                                ➕ Thêm &ldquo;{searchQuery.trim()}&rdquo; lên đầu bảng &amp; điền giờ ngay
+                                                ➕ Thêm &ldquo;{searchQuery.trim()}&rdquo; &amp; điền giờ ngay
                                             </button>
                                         </div>
                                     )}
@@ -962,14 +967,15 @@ export default function SatTuongSheetView({
                                 const uid = stats.resolvedDiscordId || row.discordId;
                                 const member = uid ? danhLuc?.[uid] : null;
                                 const displayName = member?.ingame ? String(member.ingame).trim() : row.name;
-                                const isPinned = pinnedRowIds.includes(row.rowId);
                                 const isOutsideDanhLuc = !uid || !danhLuc?.[uid];
+                                const filledInRow = selectedMonth.cols.some((c) => Boolean(row.cells?.[c.id]?.trim()));
+                                const isPinnedNew = pinnedRowIds.includes(row.rowId) && !filledInRow;
 
                                 return (
                                     <tr
                                         key={row.rowId}
                                         className={`group/row transition-colors ${
-                                            isPinned ? 'bg-emerald-950/20 hover:bg-emerald-950/30' : 'hover:bg-emerald-950/15'
+                                            isPinnedNew ? 'bg-emerald-950/20 hover:bg-emerald-950/30' : 'hover:bg-emerald-950/15'
                                         }`}
                                     >
                                         <td className="py-1.5 px-2 text-center font-mono text-[11px] text-zinc-500 border-r border-zinc-800/80 bg-[#0b0404] sticky left-0 z-10">
@@ -981,12 +987,12 @@ export default function SatTuongSheetView({
                                                     <span className="font-bold text-zinc-100 truncate" title={displayName}>
                                                         {displayName}
                                                     </span>
-                                                    {isPinned && (
+                                                    {isPinnedNew && (
                                                         <span className="px-1 py-0.2 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[9px] font-black shrink-0">
                                                             Mới
                                                         </span>
                                                     )}
-                                                    {!isPinned && isOutsideDanhLuc && (
+                                                    {!isPinnedNew && isOutsideDanhLuc && (
                                                         <span
                                                             title="Chưa có trong Sổ Danh Lục Discord"
                                                             className="px-1 py-0.2 rounded bg-zinc-800 border border-zinc-700 text-zinc-400 text-[9px] font-bold shrink-0"
