@@ -15,7 +15,6 @@ import {
     SatTuongMonthSheet,
     computeSatTuongMonthDerived
 } from '@/lib/satTuongSheetUtils';
-import SatTuongSheetView from '@/components/tabs/SatTuongSheetView';
 import { normalizeVoHocName } from '@/components/tabs/DanhLucTab';
 
 export interface ParsedRecord {
@@ -318,7 +317,6 @@ interface Props {
     tuViData?: Record<string, Record<string, unknown>>; // chat_rank_data (chứa anBangVang live từ Discord Bot)
     danhLuc: Record<string, any>;
     isMaster?: boolean;
-    isOfficer?: boolean;
     session?: any;
 }
 
@@ -330,11 +328,8 @@ export default function SatTuongTab({
     tuViData = {},
     danhLuc = {},
     isMaster = false,
-    isOfficer = false,
-    session,
 }: Props) {
-    const canManageSheet = Boolean(isMaster || isOfficer);
-    const [activeSubTab, setActiveSubTab] = useState<'history' | 'sheet' | 'monthly' | 'season'>('history');
+    const [activeSubTab, setActiveSubTab] = useState<'history' | 'monthly' | 'season'>('history');
     const [userSelectedMonthKey, setUserSelectedMonthKey] = useState<string | null>(null);
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedWeekFilter, setSelectedWeekFilter] = useState<number | 'ALL'>('ALL');
@@ -837,21 +832,6 @@ export default function SatTuongTab({
                         <span>Chiến Báo Tuần &amp; Tốc Độ Boss ({battleHistory.length})</span>
                     </button>
 
-                    {canManageSheet && (
-                        <button
-                            type="button"
-                            onClick={() => setActiveSubTab('sheet')}
-                            className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 ${
-                                activeSubTab === 'sheet'
-                                    ? 'bg-gradient-to-r from-emerald-500 to-teal-600 text-zinc-950 shadow-[0_0_15px_rgba(16,185,129,0.4)]'
-                                    : 'bg-emerald-950/40 text-emerald-300 hover:text-white border border-emerald-500/40'
-                            }`}
-                        >
-                            <span>📊</span>
-                            <span>Bảng Sheet ({activeMonthTitle})</span>
-                        </button>
-                    )}
-
                     <button
                         type="button"
                         onClick={() => setActiveSubTab('monthly')}
@@ -891,7 +871,7 @@ export default function SatTuongTab({
             </div>
 
             {/* 🔴 2B. BỘ CHỌN THÁNG LỊCH SỬ CHO CHIẾN BÁO & BẢNG PHONG THẦN */}
-            {activeSubTab !== 'season' && activeSubTab !== 'sheet' && sortedMonthKeys.length > 0 && (
+            {activeSubTab !== 'season' && sortedMonthKeys.length > 0 && (
                 <div className="bg-zinc-950/70 border border-zinc-800/80 rounded-2xl px-4 py-2.5 flex flex-wrap items-center gap-2">
                     <span className="text-[11px] font-black uppercase text-zinc-400 tracking-wider mr-1">
                         🗓️ Xem Tháng:
@@ -922,32 +902,6 @@ export default function SatTuongTab({
                         );
                     })}
                 </div>
-            )}
-
-            {/* 🔴 3S. BẢNG SHEET NHẬP LIỆU TRỰC TIẾP TRÊN WEB (CHỈ CÁN BỘ & BANG CHỦ) */}
-            {canManageSheet && activeSubTab === 'sheet' && (
-                <SatTuongSheetView
-                    sheetDoc={sheetDoc}
-                    selectedMonth={selectedMonthSheet}
-                    selectedMonthKey={selectedMonthKey}
-                    onSelectMonthKey={(k) => {
-                        setUserSelectedMonthKey(k);
-                        setSelectedWeekFilter('ALL');
-                    }}
-                    derived={sheetDerived}
-                    danhLuc={danhLuc}
-                    satTuongData={data}
-                    tuViData={tuViData}
-                    bossRotation={bossRotation}
-                    metadata={metadata}
-                    targetBoss1={targetBoss1}
-                    targetBoss2={targetBoss2}
-                    canEdit={canManageSheet}
-                    isMaster={isMaster}
-                    actorName={session?.user?.name || (isMaster ? 'Bang Chủ' : 'Cán Bộ')}
-                    searchQuery={searchQuery}
-                    onClearSearch={() => setSearchQuery('')}
-                />
             )}
 
             {/* 🔴 3A. BẢNG 1: BẢNG VÀNG CHIẾN THẦN PVE (TÍCH LŨY MÙA - VÕ ĐẠO ĐỘC TÔN) */}

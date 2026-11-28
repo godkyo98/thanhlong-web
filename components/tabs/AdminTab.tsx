@@ -16,8 +16,14 @@ import {
     normalizeVoHocName,
     resolveVoHocList,
 } from '@/lib/pointUtils';
+import {
+    SatTuongSheetDoc,
+    SatTuongMonthSheet,
+    computeSatTuongMonthDerived
+} from '@/lib/satTuongSheetUtils';
+import SatTuongSheetView from '@/components/tabs/SatTuongSheetView';
 
-export type AdminSection = 'treasury' | 'members' | 'dictionary';
+export type AdminSection = 'treasury' | 'members' | 'sattuong' | 'dictionary';
 type TxMode = 'ADD' | 'SUB';
 
 interface AdminTabProps {
@@ -26,10 +32,17 @@ interface AdminTabProps {
     pointData?: Record<string, any>;
     tuViData?: Record<string, any>;
     notificationsData?: any;
+    satTuongSheet?: SatTuongSheetDoc | null;
+    satTuongData?: any;
+    satTuongMeta?: any;
+    bossRotation?: any;
     session?: any;
+    isMaster?: boolean;
+    isOfficer?: boolean;
     section?: AdminSection;
     onSectionChange?: (next: AdminSection) => void;
     onOpenPublicMerit?: () => void;
+    onOpenPublicSatTuong?: () => void;
 }
 
 export default function AdminTab({
@@ -38,17 +51,65 @@ export default function AdminTab({
     pointData = {},
     tuViData = {},
     notificationsData,
+    satTuongSheet = null,
+    satTuongData = {},
+    satTuongMeta = null,
+    bossRotation = null,
     session,
+    isMaster = false,
+    isOfficer = false,
     section,
     onSectionChange,
     onOpenPublicMerit,
+    onOpenPublicSatTuong,
 }: AdminTabProps) {
-    const [internalSection, setInternalSection] = useState<AdminSection>('treasury');
-    const activeSection = section ?? internalSection;
+    const [internalSection, setInternalSection] = useState<AdminSection>(isMaster ? 'treasury' : 'sattuong');
+    const rawSection = section ?? internalSection;
+    const activeSection: AdminSection = isMaster ? rawSection : 'sattuong';
     const setActiveSection = (next: AdminSection) => {
+        if (!isMaster && next !== 'sattuong') return;
         if (onSectionChange) onSectionChange(next);
         else setInternalSection(next);
     };
+
+    // =================== 0. SÁT TƯỚNG SHEET (CÁN BỘ + BANG CHỦ) ===================
+    const [sheetMonthKey, setSheetMonthKey] = useState<string | null>(null);
+    const [sheetSearch, setSheetSearch] = useState('');
+
+    const { targetBoss1, targetBoss2 } = useMemo(() => {
+        const used = Array.isArray(bossRotation?.used) ? bossRotation.used : [];
+        const picked = Array.isArray(bossRotation?.pickedBosses)
+            ? bossRotation.pickedBosses
+            : (Array.isArray(satTuongData?.targetBosses) ? satTuongData.targetBosses : []);
+        const b1 = picked[0] || (used.length >= 2 ? used[used.length - 2] : used[0]) || '';
+        const b2 = picked[1] || (used.length >= 2 ? used[used.length - 1] : '') || '';
+        return { targetBoss1: b1, targetBoss2: b2 };
+    }, [bossRotation, satTuongData]);
+
+    const resolvedSheetMonthKey = useMemo(() => {
+        if (sheetMonthKey && satTuongSheet?.months?.[sheetMonthKey]) return sheetMonthKey;
+        if (satTuongSheet?.activeMonthKey && satTuongSheet?.months?.[satTuongSheet.activeMonthKey]) {
+            return satTuongSheet.activeMonthKey;
+        }
+        return Object.keys(satTuongSheet?.months || {})[0] || '';
+    }, [sheetMonthKey, satTuongSheet]);
+
+    const selectedMonthSheet: SatTuongMonthSheet | null = useMemo(() => {
+        if (!resolvedSheetMonthKey || !satTuongSheet?.months) return null;
+        return satTuongSheet.months[resolvedSheetMonthKey] || null;
+    }, [resolvedSheetMonthKey, satTuongSheet]);
+
+    const sheetDerived = useMemo(
+        () =>
+            computeSatTuongMonthDerived(
+                selectedMonthSheet,
+                danhLuc,
+                satTuongData?.seasonRanking || {},
+                tuViData,
+                targetBoss1
+            ),
+        [selectedMonthSheet, danhLuc, satTuongData?.seasonRanking, tuViData, targetBoss1]
+    );
 
     // =================== 1. QUẢN LÝ NGÂN KHỐ CÔNG ĐỨC ===================
     const [selectedTargetId, setSelectedTargetId] = useState('');
@@ -430,76 +491,161 @@ export default function AdminTab({
             <div className="bg-[#090d16]/90 border border-rose-500/30 rounded-3xl p-6 shadow-2xl space-y-5">
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                     <div>
-                        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[11px] font-black uppercase tracking-wider mb-2">
-                            <span>👑</span>
-                            <span>Mật Thất Quyền Bang Chủ · Thao Tác Trực Tiếp Firebase</span>
+                        <div className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider mb-2 border ${
+                            isMaster
+                                ? 'bg-rose-500/15 border-rose-500/30 text-rose-300'
+                                : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                        }`}>
+                            <span>{isMaster ? '👑' : '🛡️'}</span>
+                            <span>
+                                {isMaster
+                                    ? 'Mật Thất Quyền Bang Chủ · Thao Tác Trực Tiếp Firebase'
+                                    : 'Khu Vực Cán Bộ · Bang Phó / Trưởng Lão / Hộ Pháp'}
+                            </span>
                         </div>
                         <h2 className="text-2xl sm:text-3xl font-black leading-snug py-0.5 text-transparent bg-clip-text bg-gradient-to-r from-rose-200 via-amber-300 to-rose-400">
-                            ⚙️ Mật Thất Quản Trị Tông Môn
+                            {isMaster ? '⚙️ Mật Thất Quản Trị Tông Môn' : '🛡️ Bảng Điều Hành Cán Bộ'}
                         </h2>
                         <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-                            Trung tâm điều hành dành riêng cho Bang Chủ: Cộng/Trừ Công Đức Ngân Khố, Sửa Sổ Danh Lục và Cập nhật Từ điển WWM.
+                            {isMaster
+                                ? 'Trung tâm điều hành dành riêng cho Bang Chủ: Cộng/Trừ Công Đức Ngân Khố, Bảng Sheet Sát Tướng, Sửa Sổ Danh Lục và Cập nhật Từ điển WWM.'
+                                : 'Khu vực tác chiến dành cho Cán Bộ: Nhập thời gian Sát Tướng, thêm Boss tuần và đồng bộ Danh Lục lên Discord tức thì.'}
                         </p>
                     </div>
 
-                    {onOpenPublicMerit && (
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {onOpenPublicSatTuong && (
+                            <button
+                                type="button"
+                                onClick={onOpenPublicSatTuong}
+                                className="shrink-0 px-4 py-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-xs font-bold text-rose-200 transition-colors cursor-pointer"
+                            >
+                                👹 Xem Sát Tướng Công Khai ➔
+                            </button>
+                        )}
+                        {isMaster && onOpenPublicMerit && (
+                            <button
+                                type="button"
+                                onClick={onOpenPublicMerit}
+                                className="shrink-0 px-4 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-xs font-bold text-emerald-300 transition-colors cursor-pointer"
+                            >
+                                💰 Xem Bảng Công Trạng ➔
+                            </button>
+                        )}
+                    </div>
+                </div>
+
+                {/* THANH CHUYỂN TAB THEO QUYỀN (CÁN BỘ CHỈ THẤY TAB CÁN BỘ, BANG CHỦ THẤY ĐỦ TAB ADMIN) */}
+                <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-zinc-800/80">
+                    {isMaster && (
+                        <>
+                            <button
+                                type="button"
+                                onClick={() => setActiveSection('treasury')}
+                                className={`px-4 py-2.5 rounded-xl text-xs font-black transition-all cursor-pointer border ${
+                                    activeSection === 'treasury'
+                                        ? 'bg-emerald-500 text-zinc-950 border-emerald-400 shadow-[0_0_20px_rgba(16,185,129,0.25)]'
+                                        : 'bg-zinc-950 text-zinc-400 border-zinc-800 hover:text-zinc-200'
+                                }`}
+                            >
+                                ⚖️ Ngân Khố Công Đức ({highlights.totalVaultPoints.toLocaleString('vi-VN')} Xu)
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => setActiveSection('members')}
+                                className={`px-4 py-2.5 rounded-xl text-xs font-black transition-all cursor-pointer border flex items-center gap-2 ${
+                                    activeSection === 'members'
+                                        ? 'bg-amber-400 text-zinc-950 border-amber-300 shadow-[0_0_20px_rgba(245,158,11,0.25)]'
+                                        : 'bg-zinc-950 text-zinc-400 border-zinc-800 hover:text-zinc-200'
+                                }`}
+                            >
+                                <span>📜 Quản Trị Danh Lục ({adminMembersList.length})</span>
+                                {legacyCount > 0 && (
+                                    <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px]">
+                                        {legacyCount} cũ
+                                    </span>
+                                )}
+                            </button>
+                        </>
+                    )}
+
+                    <button
+                        type="button"
+                        onClick={() => setActiveSection('sattuong')}
+                        className={`px-4 py-2.5 rounded-xl text-xs font-black transition-all cursor-pointer border ${
+                            activeSection === 'sattuong'
+                                ? 'bg-rose-500 text-white border-rose-400 shadow-[0_0_20px_rgba(244,63,94,0.3)]'
+                                : 'bg-zinc-950 text-zinc-400 border-zinc-800 hover:text-zinc-200'
+                        }`}
+                    >
+                        📊 Bảng Sheet Sát Tướng {selectedMonthSheet ? `(${selectedMonthSheet.title})` : ''}
+                    </button>
+
+                    {isMaster && (
                         <button
                             type="button"
-                            onClick={onOpenPublicMerit}
-                            className="shrink-0 px-4 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-xs font-bold text-emerald-300 transition-colors cursor-pointer"
+                            onClick={() => setActiveSection('dictionary')}
+                            className={`px-4 py-2.5 rounded-xl text-xs font-black transition-all cursor-pointer border ${
+                                activeSection === 'dictionary'
+                                    ? 'bg-cyan-500 text-zinc-950 border-cyan-400 shadow-[0_0_20px_rgba(6,182,212,0.25)]'
+                                    : 'bg-zinc-950 text-zinc-400 border-zinc-800 hover:text-zinc-200'
+                            }`}
                         >
-                            💰 Xem Bảng Công Trạng Công Khai ➔
+                            🔮 Từ Điển &amp; Võ Học WWM
                         </button>
                     )}
                 </div>
-
-                {/* 3 TAB QUẢN TRỊ */}
-                <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-zinc-800/80">
-                    <button
-                        type="button"
-                        onClick={() => setActiveSection('treasury')}
-                        className={`px-4 py-2.5 rounded-xl text-xs font-black transition-all cursor-pointer border ${
-                            activeSection === 'treasury'
-                                ? 'bg-emerald-500 text-zinc-950 border-emerald-400 shadow-[0_0_20px_rgba(16,185,129,0.25)]'
-                                : 'bg-zinc-950 text-zinc-400 border-zinc-800 hover:text-zinc-200'
-                        }`}
-                    >
-                        ⚖️ Ngân Khố Công Đức ({highlights.totalVaultPoints.toLocaleString('vi-VN')} Xu)
-                    </button>
-
-                    <button
-                        type="button"
-                        onClick={() => setActiveSection('members')}
-                        className={`px-4 py-2.5 rounded-xl text-xs font-black transition-all cursor-pointer border flex items-center gap-2 ${
-                            activeSection === 'members'
-                                ? 'bg-amber-400 text-zinc-950 border-amber-300 shadow-[0_0_20px_rgba(245,158,11,0.25)]'
-                                : 'bg-zinc-950 text-zinc-400 border-zinc-800 hover:text-zinc-200'
-                        }`}
-                    >
-                        <span>📜 Quản Trị Danh Lục ({adminMembersList.length})</span>
-                        {legacyCount > 0 && (
-                            <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px]">
-                                {legacyCount} cũ
-                            </span>
-                        )}
-                    </button>
-
-                    <button
-                        type="button"
-                        onClick={() => setActiveSection('dictionary')}
-                        className={`px-4 py-2.5 rounded-xl text-xs font-black transition-all cursor-pointer border ${
-                            activeSection === 'dictionary'
-                                ? 'bg-cyan-500 text-zinc-950 border-cyan-400 shadow-[0_0_20px_rgba(6,182,212,0.25)]'
-                                : 'bg-zinc-950 text-zinc-400 border-zinc-800 hover:text-zinc-200'
-                        }`}
-                    >
-                        🔮 Từ Điển &amp; Võ Học WWM
-                    </button>
-                </div>
             </div>
 
+            {/* ================= SECTION 0: BẢNG SHEET SÁT TƯỚNG (CÁN BỘ + BANG CHỦ) ================= */}
+            {(isMaster || isOfficer) && activeSection === 'sattuong' && (
+                <div className="space-y-4">
+                    <div className="bg-zinc-900/75 border border-rose-500/30 rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className="font-black uppercase text-rose-300 tracking-wider">🎯 Boss Tuần Này:</span>
+                            <span className="px-2.5 py-1 rounded-xl bg-rose-950/60 border border-rose-500/35 text-amber-200 font-bold">
+                                1️⃣ {targetBoss1 || 'Chưa bốc'}
+                            </span>
+                            <span className="px-2.5 py-1 rounded-xl bg-rose-950/60 border border-rose-500/35 text-amber-200 font-bold">
+                                2️⃣ {targetBoss2 || 'Chưa bốc'}
+                            </span>
+                        </div>
+                        <div className="w-full lg:w-80">
+                            <input
+                                type="text"
+                                value={sheetSearch}
+                                onChange={(e) => setSheetSearch(e.target.value)}
+                                placeholder="🔍 Tìm tên In-game, UID, Phái để điền giờ..."
+                                className="w-full bg-zinc-950 border border-zinc-800 focus:border-emerald-400 rounded-xl px-4 py-2 text-xs text-zinc-100 focus:outline-none"
+                            />
+                        </div>
+                    </div>
+
+                    <SatTuongSheetView
+                        sheetDoc={satTuongSheet}
+                        selectedMonth={selectedMonthSheet}
+                        selectedMonthKey={resolvedSheetMonthKey}
+                        onSelectMonthKey={(k) => setSheetMonthKey(k)}
+                        derived={sheetDerived}
+                        danhLuc={danhLuc}
+                        satTuongData={satTuongData}
+                        tuViData={tuViData}
+                        bossRotation={bossRotation}
+                        metadata={satTuongMeta}
+                        targetBoss1={targetBoss1}
+                        targetBoss2={targetBoss2}
+                        canEdit={Boolean(isMaster || isOfficer)}
+                        isMaster={isMaster}
+                        actorName={session?.user?.name || (isMaster ? 'Bang Chủ' : 'Cán Bộ')}
+                        searchQuery={sheetSearch}
+                        onClearSearch={() => setSheetSearch('')}
+                    />
+                </div>
+            )}
+
             {/* ================= SECTION 1: NGÂN KHỐ CÔNG ĐỨC ================= */}
-            {activeSection === 'treasury' && (
+            {isMaster && activeSection === 'treasury' && (
                 <div className="space-y-6">
                     {/* BẢNG ĐIỀU KHIỂN CỘNG / TRỪ XU */}
                     <div className="rounded-3xl bg-zinc-900/75 border border-emerald-500/35 p-6 shadow-2xl space-y-5">
@@ -783,7 +929,7 @@ export default function AdminTab({
             )}
 
             {/* ================= SECTION 2: QUẢN TRỊ SỔ DANH LỤC ================= */}
-            {activeSection === 'members' && (
+            {isMaster && activeSection === 'members' && (
                 <div className="space-y-5">
                     <div className="bg-zinc-900/70 border border-amber-500/30 rounded-3xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xl">
                         <div>
@@ -992,7 +1138,7 @@ export default function AdminTab({
             )}
 
             {/* ================= SECTION 3: TỪ ĐIỂN & VÕ HỌC WWM ================= */}
-            {activeSection === 'dictionary' && (
+            {isMaster && activeSection === 'dictionary' && (
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
                     <div className="lg:col-span-2 space-y-8">
                         {/* TRẬN PHÁP 1: TỪ ĐIỂN BIẾN SỐ TOÀN NĂNG */}

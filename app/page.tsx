@@ -191,6 +191,7 @@ export default function Home() {
                 displayLang={displayLang} 
                 setDisplayLang={setDisplayLang} 
                 isMaster={isMaster}
+                isOfficer={isOfficer}
                 unreadNotifCount={unreadNotifCount}
                 signOut={signOut} 
             />
@@ -208,8 +209,8 @@ export default function Home() {
                             </button>
                             <span className="text-zinc-600 font-mono">/</span>
                             <span className="text-amber-400 font-bold flex items-center gap-1.5 px-2 py-1 rounded-lg bg-amber-500/10 border border-amber-500/20">
-                                <span>{TAB_LABELS[activeTab]?.icon}</span>
-                                <span>{TAB_LABELS[activeTab]?.title}</span>
+                                <span>{activeTab === 'admin' && !isMaster ? '🛡️' : TAB_LABELS[activeTab]?.icon}</span>
+                                <span>{activeTab === 'admin' && !isMaster ? 'Khu Vực Quản Trị Cán Bộ' : TAB_LABELS[activeTab]?.title}</span>
                             </span>
                         </div>
                     </div>
@@ -250,17 +251,24 @@ export default function Home() {
                     />
                 )}
                 {activeTab === 'talent' && <TalentTab data={talent} danhLuc={danhLuc} />}
-                {activeTab === 'admin' && isMaster && (
+                {activeTab === 'admin' && (isMaster || isOfficer) && (
                     <AdminTab
                         wwmData={wwmData}
                         danhLuc={danhLuc}
                         pointData={pointData}
                         tuViData={tuViData}
                         notificationsData={webNotifications}
+                        satTuongSheet={satTuongSheet}
+                        satTuongData={satTuongData}
+                        satTuongMeta={satTuongMeta}
+                        bossRotation={bossRotation}
                         session={session}
+                        isMaster={isMaster}
+                        isOfficer={isOfficer}
                         section={adminSection}
                         onSectionChange={setAdminSection}
                         onOpenPublicMerit={() => setActiveTab('danhluc', 'merit')}
+                        onOpenPublicSatTuong={() => setActiveTab('sattuong')}
                     />
                 )}
                 {activeTab === 'giftcode' && (
@@ -293,7 +301,6 @@ export default function Home() {
                         danhLuc={danhLuc}
                         session={session}
                         isMaster={isMaster}
-                        isOfficer={isOfficer}
                     />
                 )}
 

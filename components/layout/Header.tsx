@@ -9,6 +9,7 @@ interface HeaderProps {
     displayLang: 'vi' | 'en';
     setDisplayLang: (lang: 'vi' | 'en') => void;
     isMaster: boolean;
+    isOfficer?: boolean;
     unreadNotifCount?: number;
     signOut: () => void;
 }
@@ -19,6 +20,7 @@ export default function Header({
     displayLang,
     setDisplayLang,
     isMaster,
+    isOfficer = false,
     unreadNotifCount = 0,
     signOut
 }: HeaderProps) {
@@ -55,7 +57,7 @@ export default function Header({
                         )}
                     </button>
 
-                    {isMaster && (
+                    {(isMaster || isOfficer) && (
                         <button
                             type="button"
                             onClick={() => setActiveTab('admin')}
@@ -65,8 +67,8 @@ export default function Header({
                                     : 'bg-zinc-900/80 text-zinc-400 border-zinc-800 hover:text-zinc-200 hover:border-zinc-700'
                             }`}
                         >
-                            <span>⚙️</span>
-                            <span>Quản Trị</span>
+                            <span>{isMaster ? '⚙️' : '🛡️'}</span>
+                            <span>{isMaster ? 'Quản Trị' : 'Quản Trị Cán Bộ'}</span>
                         </button>
                     )}
 
