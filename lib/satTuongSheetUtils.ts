@@ -55,6 +55,8 @@ export interface DerivedMonthResult {
     history: Record<string, string[]>;
     completedPlayers: string[];
     rowStats: Record<string, { penaltySec: number; monthlyPts: number; resolvedDiscordId?: string }>;
+    cellRanks: Record<string, number>;
+    colCounts: Record<string, number>;
 }
 
 export const LEGACY_SAT_TUONG_SHEET_ID = '1c18JU74EA5deT2KVzAxT-f3YP8slibVcXbWeaw07EVg';
@@ -81,6 +83,17 @@ export function parseSheetSeconds(val: unknown): number {
     if (/^\d+$/.test(str)) {
         const parsed = parseInt(str, 10);
         return parsed > 0 ? parsed : 999999;
+    }
+
+    // Numpad shorthand "1.05" or "1 05" -> 1m05s (when 2 second digits < 60)
+    const dotSpaceMatch = str.match(/^(\d+)[.\s](\d{2})$/);
+    if (dotSpaceMatch) {
+        const mins = parseInt(dotSpaceMatch[1], 10);
+        const secs = parseInt(dotSpaceMatch[2], 10);
+        if (secs < 60) {
+            const total = mins * 60 + secs;
+            return total > 0 ? total : 999999;
+        }
     }
 
     // "1:06" / "01:06"
@@ -200,7 +213,9 @@ export function computeSatTuongMonthDerived(
         monthlyRanking: {},
         history: {},
         completedPlayers: [],
-        rowStats: {}
+        rowStats: {},
+        cellRanks: {},
+        colCounts: {}
     };
     if (!monthSheet) return empty;
 
@@ -210,6 +225,8 @@ export function computeSatTuongMonthDerived(
     const monthlyPoints: Record<string, number> = {};
     const history: Record<string, string[]> = {};
     const rowStats: Record<string, { penaltySec: number; monthlyPts: number; resolvedDiscordId?: string }> = {};
+    const cellRanks: Record<string, number> = {};
+    const colCounts: Record<string, number> = {};
 
     const getPenaltySec = (row: SatTuongRow, resolvedUid?: string): number => {
         if (!monthSheet.applyHandicap) return 0;
@@ -275,6 +292,7 @@ export function computeSatTuongMonthDerived(
                 currentRank++;
             }
             prevSec = rec.sec;
+            cellRanks[`${rec._rowId}__${col.id}`] = currentRank;
 
             if (currentRank <= 3) {
                 const pts = currentRank === 1 ? 3 : currentRank === 2 ? 2 : 1;
@@ -299,6 +317,7 @@ export function computeSatTuongMonthDerived(
             ...(rec.discordId ? { discordId: rec.discordId } : {})
         }));
         history[col.title] = colUids;
+        colCounts[col.id] = records.length;
     }
 
     const monthlyRanking: Record<string, { name: string; points: number }> = {};
@@ -315,7 +334,9 @@ export function computeSatTuongMonthDerived(
         monthlyRanking,
         history,
         completedPlayers,
-        rowStats
+        rowStats,
+        cellRanks,
+        colCounts
     };
 }
 

@@ -601,25 +601,14 @@ export default function AdminTab({
             {/* ================= SECTION 0: BẢNG SHEET SÁT TƯỚNG (CÁN BỘ + BANG CHỦ) ================= */}
             {(isMaster || isOfficer) && activeSection === 'sattuong' && (
                 <div className="space-y-4">
-                    <div className="bg-zinc-900/75 border border-rose-500/30 rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                        <div className="flex flex-wrap items-center gap-2 text-xs">
-                            <span className="font-black uppercase text-rose-300 tracking-wider">🎯 Boss Tuần Này:</span>
-                            <span className="px-2.5 py-1 rounded-xl bg-rose-950/60 border border-rose-500/35 text-amber-200 font-bold">
-                                1️⃣ {targetBoss1 || 'Chưa bốc'}
-                            </span>
-                            <span className="px-2.5 py-1 rounded-xl bg-rose-950/60 border border-rose-500/35 text-amber-200 font-bold">
-                                2️⃣ {targetBoss2 || 'Chưa bốc'}
-                            </span>
-                        </div>
-                        <div className="w-full lg:w-80">
-                            <input
-                                type="text"
-                                value={sheetSearch}
-                                onChange={(e) => setSheetSearch(e.target.value)}
-                                placeholder="🔍 Tìm tên In-game, UID, Phái để điền giờ..."
-                                className="w-full bg-zinc-950 border border-zinc-800 focus:border-emerald-400 rounded-xl px-4 py-2 text-xs text-zinc-100 focus:outline-none"
-                            />
-                        </div>
+                    <div className="bg-zinc-900/75 border border-rose-500/30 rounded-2xl px-4 py-3 flex flex-wrap items-center gap-2 text-xs">
+                        <span className="font-black uppercase text-rose-300 tracking-wider">🎯 Boss Tuần Này:</span>
+                        <span className="px-2.5 py-1 rounded-xl bg-rose-950/60 border border-rose-500/35 text-amber-200 font-bold">
+                            1️⃣ {targetBoss1 || 'Chưa bốc'}
+                        </span>
+                        <span className="px-2.5 py-1 rounded-xl bg-rose-950/60 border border-rose-500/35 text-amber-200 font-bold">
+                            2️⃣ {targetBoss2 || 'Chưa bốc'}
+                        </span>
                     </div>
 
                     <SatTuongSheetView
@@ -639,6 +628,7 @@ export default function AdminTab({
                         isMaster={isMaster}
                         actorName={session?.user?.name || (isMaster ? 'Bang Chủ' : 'Cán Bộ')}
                         searchQuery={sheetSearch}
+                        onSearchChange={setSheetSearch}
                         onClearSearch={() => setSheetSearch('')}
                     />
                 </div>

@@ -40,7 +40,17 @@ interface Props {
     isMaster: boolean;
     actorName: string;
     searchQuery: string;
+    onSearchChange?: (val: string) => void;
     onClearSearch?: () => void;
+}
+
+interface UndoEntry {
+    monthKey: string;
+    rowId: string;
+    rowName: string;
+    colId: string;
+    prevVal: string;
+    nextVal: string;
 }
 
 export default function SatTuongSheetView({
@@ -60,16 +70,19 @@ export default function SatTuongSheetView({
     isMaster,
     actorName,
     searchQuery,
+    onSearchChange,
     onClearSearch
 }: Props) {
     const [unlockArchive, setUnlockArchive] = useState(false);
     const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
     const [saveMessage, setSaveMessage] = useState('');
 
-    // Smart Sort & View Filter
+    // Smart Sort, Week Filter & Undo Stack
     const [prioritizeActive, setPrioritizeActive] = useState(true);
     const [onlyWithTimes, setOnlyWithTimes] = useState(false);
+    const [selectedWeek, setSelectedWeek] = useState<number | 'ALL'>('ALL');
     const [pinnedRowIds, setPinnedRowIds] = useState<string[]>([]);
+    const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
 
     // Add Boss Column UI state
     const [showAddCol, setShowAddCol] = useState(false);
@@ -119,15 +132,34 @@ export default function SatTuongSheetView({
         return selectedMonth.cols.reduce((mx, c) => Math.max(mx, c.week || 0), 0);
     }, [selectedMonth]);
 
+    const availableWeeks = useMemo(() => {
+        const set = new Set<number>();
+        (selectedMonth?.cols || []).forEach((c) => {
+            if (c.week && c.week > 0) set.add(c.week);
+        });
+        return Array.from(set).sort((a, b) => b - a);
+    }, [selectedMonth]);
+
+    const visibleCols = useMemo(() => {
+        const cols = selectedMonth?.cols || [];
+        if (selectedWeek === 'ALL') return cols;
+        const filtered = cols.filter((c) => c.week === selectedWeek);
+        return filtered.length > 0 ? filtered : cols;
+    }, [selectedMonth, selectedWeek]);
+
     // Check how many Danh Luc members are missing from current month rows
-    const missingDanhLucCount = useMemo(() => {
-        if (!selectedMonth || !danhLuc) return 0;
+    const { missingDanhLucCount, missingDanhLucNames } = useMemo(() => {
+        if (!selectedMonth || !danhLuc) return { missingDanhLucCount: 0, missingDanhLucNames: [] as string[] };
         const presentUids = new Set<string>();
         selectedMonth.rows.forEach((r) => {
             const uid = derived.rowStats[r.rowId]?.resolvedDiscordId || r.discordId;
             if (uid) presentUids.add(uid);
         });
-        return Object.keys(danhLuc).filter((uid) => !presentUids.has(uid)).length;
+        const missing = Object.entries(danhLuc).filter(([uid]) => !presentUids.has(uid));
+        return {
+            missingDanhLucCount: missing.length,
+            missingDanhLucNames: missing.map(([, info]) => String(info?.ingame || info?.discordName || 'Tân binh').trim())
+        };
     }, [selectedMonth, danhLuc, derived.rowStats]);
 
     const { activeWithTimesCount, emptyRowsCount, filteredRows } = useMemo(() => {
@@ -295,8 +327,43 @@ export default function SatTuongSheetView({
             setPinnedRowIds((prev) => prev.filter((id) => id !== row.rowId));
         }
 
+        setUndoStack((prev) => [
+            {
+                monthKey: selectedMonth.monthKey,
+                rowId: row.rowId,
+                rowName: row.name,
+                colId,
+                prevVal,
+                nextVal: normalized
+            },
+            ...prev
+        ].slice(0, 20));
+
         await persistMonth({ ...selectedMonth, rows: nextRows }, {
             msg: `Đã lưu ô ${row.name} (${normalized || 'xóa'})`
+        });
+    };
+
+    const handleUndoLastCell = async () => {
+        if (!selectedMonth || !isEditable || undoStack.length === 0) return;
+        const idx = undoStack.findIndex((u) => u.monthKey === selectedMonth.monthKey);
+        if (idx === -1) return;
+        const entry = undoStack[idx];
+        setUndoStack((prev) => prev.filter((_, i) => i !== idx));
+
+        const nextRows = selectedMonth.rows.map((r) => {
+            if (r.rowId !== entry.rowId) return r;
+            const nextCells = { ...(r.cells || {}) };
+            if (!entry.prevVal) {
+                delete nextCells[entry.colId];
+            } else {
+                nextCells[entry.colId] = entry.prevVal;
+            }
+            return { ...r, cells: nextCells };
+        });
+
+        await persistMonth({ ...selectedMonth, rows: nextRows }, {
+            msg: `↩️ Đã hoàn tác ${entry.rowName} (${entry.nextVal || 'trống'} ➔ ${entry.prevVal || 'trống'})`
         });
     };
 
@@ -311,10 +378,9 @@ export default function SatTuongSheetView({
 
     const focusCell = (rIdx: number, cIdx: number) => {
         if (rIdx < 0 || rIdx >= filteredRows.length) return;
-        const cols = selectedMonth?.cols || [];
-        if (cIdx < 0 || cIdx >= cols.length) return;
+        if (cIdx < 0 || cIdx >= visibleCols.length) return;
         const targetRow = filteredRows[rIdx];
-        const targetCol = cols[cIdx];
+        const targetCol = visibleCols[cIdx];
         focusCellById(targetRow.rowId, targetCol.id);
     };
 
@@ -444,7 +510,10 @@ export default function SatTuongSheetView({
         });
 
         const cols = selectedMonth.cols || [];
-        const focusColId = cols.length > 0 ? cols[cols.length - 1].id : '';
+        const focusColId =
+            selectedWeek !== 'ALL' && visibleCols.length > 0
+                ? visibleCols[0].id
+                : (visibleCols.length > 0 ? visibleCols[visibleCols.length - 1].id : (cols[cols.length - 1]?.id || ''));
 
         if (existing) {
             setPinnedRowIds((prev) => [...prev.filter((id) => id !== existing.rowId), existing.rowId]);
@@ -635,7 +704,7 @@ export default function SatTuongSheetView({
                         </div>
                         <p className="text-xs text-zinc-400 mt-1">
                             {isEditable
-                                ? 'Nhập thẳng giờ gốc vào ô (vd: 45, 65 -> 1m05s, 1m20s). Enter xuống dòng, Tab qua cột. Hệ thống tự cộng tạ & đồng bộ Discord.'
+                                ? 'Nhập giờ gốc vào ô (vd: 45, 1.05 ➔ 1m05s, 65 ➔ 1m05s). Enter xuống dòng, Tab qua cột. Hệ thống tự cộng tạ & đồng bộ Discord.'
                                 : canEdit && isArchived
                                     ? 'Tháng lịch sử đang khóa để tránh sửa nhầm. Bang Chủ có thể mở khóa nếu cần hiệu chỉnh.'
                                     : 'Chế độ xem bảng gốc. Chỉ Bang Chủ & Cán Bộ mới có quyền chỉnh sửa trực tiếp các ô.'}
@@ -692,38 +761,93 @@ export default function SatTuongSheetView({
                     </div>
                 </div>
 
-                {/* THANH CHUYỂN TAB THÁNG (GIỐNG TABS GOOGLE SHEETS) */}
-                <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    {sortedMonthKeys.map((mKey) => {
-                        const mObj = sheetDoc.months[mKey];
-                        const active = mKey === selectedMonthKey;
-                        const isLive = mKey === sheetDoc.activeMonthKey;
-                        return (
-                            <button
-                                key={mKey}
-                                type="button"
-                                onClick={() => {
-                                    onSelectMonthKey(mKey);
-                                    setUnlockArchive(false);
-                                }}
-                                className={`px-3 py-1.5 rounded-xl text-[11px] font-black transition-all cursor-pointer flex items-center gap-1.5 ${
-                                    active
-                                        ? 'bg-emerald-500 text-zinc-950 shadow-[0_0_12px_rgba(16,185,129,0.35)]'
-                                        : 'bg-zinc-900/90 text-zinc-400 hover:text-white border border-zinc-800'
-                                }`}
-                            >
-                                <span>{mObj?.title || mKey}</span>
-                                {isLive && (
-                                    <span className={`w-1.5 h-1.5 rounded-full ${active ? 'bg-zinc-950' : 'bg-emerald-400'}`} />
-                                )}
-                            </button>
-                        );
-                    })}
+                {/* THANH CHUYỂN TAB THÁNG + TÌM KIẾM GỌN */}
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 pt-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        {sortedMonthKeys.map((mKey) => {
+                            const mObj = sheetDoc.months[mKey];
+                            const active = mKey === selectedMonthKey;
+                            const isLive = mKey === sheetDoc.activeMonthKey;
+                            return (
+                                <button
+                                    key={mKey}
+                                    type="button"
+                                    onClick={() => {
+                                        onSelectMonthKey(mKey);
+                                        setSelectedWeek('ALL');
+                                        setUnlockArchive(false);
+                                    }}
+                                    className={`px-3 py-1.5 rounded-xl text-[11px] font-black transition-all cursor-pointer flex items-center gap-1.5 ${
+                                        active
+                                            ? 'bg-emerald-500 text-zinc-950 shadow-[0_0_12px_rgba(16,185,129,0.35)]'
+                                            : 'bg-zinc-900/90 text-zinc-400 hover:text-white border border-zinc-800'
+                                    }`}
+                                >
+                                    <span>{mObj?.title || mKey}</span>
+                                    {isLive && (
+                                        <span className={`w-1.5 h-1.5 rounded-full ${active ? 'bg-zinc-950' : 'bg-emerald-400'}`} />
+                                    )}
+                                </button>
+                            );
+                        })}
+                    </div>
+
+                    {onSearchChange && (
+                        <div className="relative w-full lg:w-72 shrink-0">
+                            <input
+                                type="text"
+                                value={searchQuery}
+                                onChange={(e) => onSearchChange(e.target.value)}
+                                placeholder="🔍 Tìm tên In-game, UID, Phái..."
+                                className="w-full bg-zinc-900/90 border border-zinc-800 focus:border-emerald-400 rounded-xl px-3.5 py-1.5 pr-8 text-xs text-zinc-100 focus:outline-none"
+                            />
+                            {searchQuery && (
+                                <button
+                                    type="button"
+                                    onClick={() => onSearchChange('')}
+                                    title="Xóa tìm kiếm"
+                                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200 text-xs cursor-pointer"
+                                >
+                                    ✕
+                                </button>
+                            )}
+                        </div>
+                    )}
                 </div>
 
-                {/* THANH LỌC & SẮP XẾP NHANH (CHO MỌI NGƯỜI) */}
+                {/* THANH LỌC TUẦN & SẮP XẾP NHANH */}
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-800/80">
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        {availableWeeks.length > 1 && (
+                            <div className="flex flex-wrap items-center gap-1 mr-2 pr-2 border-r border-zinc-800">
+                                <button
+                                    type="button"
+                                    onClick={() => setSelectedWeek('ALL')}
+                                    className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border cursor-pointer transition-all ${
+                                        selectedWeek === 'ALL'
+                                            ? 'bg-indigo-500 text-white border-indigo-400'
+                                            : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'
+                                    }`}
+                                >
+                                    Tất cả ({selectedMonth.cols.length} cột)
+                                </button>
+                                {availableWeeks.map((w, idx) => (
+                                    <button
+                                        key={w}
+                                        type="button"
+                                        onClick={() => setSelectedWeek(w)}
+                                        className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border cursor-pointer transition-all ${
+                                            selectedWeek === w
+                                                ? 'bg-indigo-500 text-white border-indigo-400'
+                                                : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'
+                                        }`}
+                                    >
+                                        Tuần {w}{idx === 0 ? ' ★' : ''}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+
                         <button
                             type="button"
                             onClick={() => setPrioritizeActive((v) => !v)}
@@ -733,7 +857,7 @@ export default function SatTuongSheetView({
                                     : 'bg-zinc-900 border-zinc-700 text-zinc-400 hover:text-white'
                             }`}
                         >
-                            {prioritizeActive ? '🔥 Đã đẩy người có giờ lên trên' : '📋 Đang xếp theo thứ tự gốc'}
+                            {prioritizeActive ? '🔥 Có giờ lên trên' : '📋 Thứ tự gốc'}
                         </button>
 
                         <button
@@ -747,7 +871,7 @@ export default function SatTuongSheetView({
                         >
                             {onlyWithTimes
                                 ? `👁️ Chỉ hiện người có giờ (${activeWithTimesCount})`
-                                : `👥 Đang hiện tất cả (${activeWithTimesCount} có giờ · ${emptyRowsCount} chưa đánh)`}
+                                : `👥 Hiện tất cả (${activeWithTimesCount} có giờ · ${emptyRowsCount} trống)`}
                         </button>
                     </div>
 
@@ -787,6 +911,7 @@ export default function SatTuongSheetView({
                         <button
                             type="button"
                             onClick={handleSyncDanhLuc}
+                            title={missingDanhLucNames.length > 0 ? `Chưa có trong bảng: ${missingDanhLucNames.join(', ')}` : 'Tất cả thành viên Danh Lục đã có trong bảng'}
                             className="px-3 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-200 text-xs font-bold cursor-pointer transition-all flex items-center gap-1.5"
                         >
                             <span>👤 Đồng Bộ Danh Lục</span>
@@ -804,6 +929,16 @@ export default function SatTuongSheetView({
                         >
                             ✏️ Thêm Tên Ngoài
                         </button>
+
+                        {undoStack.some((u) => u.monthKey === selectedMonth.monthKey) && (
+                            <button
+                                type="button"
+                                onClick={handleUndoLastCell}
+                                className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-xs font-bold cursor-pointer transition-all"
+                            >
+                                ↩️ Hoàn tác ({undoStack.filter((u) => u.monthKey === selectedMonth.monthKey).length})
+                            </button>
+                        )}
 
                         {isMaster && isActiveMonth && (
                             <button
@@ -888,8 +1023,9 @@ export default function SatTuongSheetView({
                             <th className="py-3 px-2.5 text-center border-r border-zinc-800 w-16 text-rose-400">
                                 🏆 Điểm
                             </th>
-                            {selectedMonth.cols.map((col) => {
+                            {visibleCols.map((col) => {
                                 const isEditingHeader = editingColId === col.id;
+                                const colCount = derived.colCounts?.[col.id] || 0;
                                 return (
                                     <th
                                         key={col.id}
@@ -909,28 +1045,33 @@ export default function SatTuongSheetView({
                                                 className="w-full bg-zinc-900 border border-amber-400 rounded px-1.5 py-0.5 text-[11px] text-white text-center font-bold focus:outline-none"
                                             />
                                         ) : (
-                                            <div className="flex items-center justify-center gap-1">
-                                                <span
-                                                    onClick={() => {
-                                                        if (!isEditable) return;
-                                                        setEditingColId(col.id);
-                                                        setColTitleDraft(col.title);
-                                                    }}
-                                                    title={isEditable ? 'Bấm để sửa tên cột' : col.title}
-                                                    className={`text-amber-200 leading-tight ${isEditable ? 'cursor-pointer hover:underline' : ''}`}
-                                                >
-                                                    {col.title}
-                                                </span>
-                                                {isEditable && (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleDeleteCol(col)}
-                                                        title={`Xóa cột ${col.title}`}
-                                                        className="opacity-0 group-hover:opacity-100 text-rose-400 hover:text-rose-300 text-[10px] px-1 cursor-pointer transition-opacity"
+                                            <div className="space-y-0.5">
+                                                <div className="flex items-center justify-center gap-1">
+                                                    <span
+                                                        onClick={() => {
+                                                            if (!isEditable) return;
+                                                            setEditingColId(col.id);
+                                                            setColTitleDraft(col.title);
+                                                        }}
+                                                        title={isEditable ? 'Bấm để sửa tên cột' : col.title}
+                                                        className={`text-amber-200 leading-tight ${isEditable ? 'cursor-pointer hover:underline' : ''}`}
                                                     >
-                                                        ✕
-                                                    </button>
-                                                )}
+                                                        {col.title}
+                                                    </span>
+                                                    {isEditable && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleDeleteCol(col)}
+                                                            title={`Xóa cột ${col.title}`}
+                                                            className="opacity-0 group-hover:opacity-100 text-rose-400 hover:text-rose-300 text-[10px] px-1 cursor-pointer transition-opacity"
+                                                        >
+                                                            ✕
+                                                        </button>
+                                                    )}
+                                                </div>
+                                                <div className="text-[9px] font-mono font-normal text-zinc-500">
+                                                    {colCount} người
+                                                </div>
                                             </div>
                                         )}
                                     </th>
@@ -942,7 +1083,7 @@ export default function SatTuongSheetView({
                     <tbody className="divide-y divide-zinc-800/60">
                         {filteredRows.length === 0 ? (
                             <tr>
-                                <td colSpan={4 + selectedMonth.cols.length} className="py-12 text-center text-zinc-500 space-y-3">
+                                <td colSpan={4 + visibleCols.length} className="py-12 text-center text-zinc-500 space-y-3">
                                     <div className="italic text-xs">
                                         {searchQuery.trim()
                                             ? `Không tìm thấy "${searchQuery.trim()}" trong danh sách hiện tại.`
@@ -1030,14 +1171,29 @@ export default function SatTuongSheetView({
                                             )}
                                         </td>
 
-                                        {selectedMonth.cols.map((col, cIdx) => {
+                                        {visibleCols.map((col, cIdx) => {
                                             const rawVal = row.cells?.[col.id] || '';
                                             const cellKey = `${row.rowId}__${col.id}`;
                                             const isCellEditing = editingCellKey === cellKey;
                                             const rawSec = parseSheetSeconds(rawVal);
+                                            const displayTime = rawSec < 999999 ? formatSheetSeconds(rawSec) : rawVal;
                                             const finalTime = rawSec < 999999 && stats.penaltySec > 0
                                                 ? formatSheetSeconds(rawSec + stats.penaltySec)
                                                 : '';
+                                            const cellRank = derived.cellRanks?.[cellKey] || 0;
+                                            const medalIcon = cellRank === 1 ? '🥇' : cellRank === 2 ? '🥈' : cellRank === 3 ? '🥉' : '';
+
+                                            const cellStyleClass = isCellEditing
+                                                ? 'bg-zinc-900 border-emerald-400 text-white ring-1 ring-emerald-400/40'
+                                                : !rawVal
+                                                    ? 'bg-transparent border-transparent hover:border-zinc-800 text-zinc-600'
+                                                    : cellRank === 1
+                                                        ? 'bg-amber-500/15 border-amber-400/50 hover:border-amber-300 text-amber-200 font-black'
+                                                        : cellRank === 2
+                                                            ? 'bg-zinc-400/10 border-zinc-400/40 hover:border-zinc-300 text-zinc-100 font-bold'
+                                                            : cellRank === 3
+                                                                ? 'bg-orange-500/10 border-orange-400/40 hover:border-orange-300 text-orange-200 font-bold'
+                                                                : 'bg-amber-500/5 border-transparent hover:border-zinc-700 text-amber-200 font-bold';
 
                                             return (
                                                 <td
@@ -1046,20 +1202,29 @@ export default function SatTuongSheetView({
                                                 >
                                                     {isEditable ? (
                                                         <div className="relative flex items-center justify-center">
+                                                            {medalIcon && !isCellEditing && (
+                                                                <span className="pointer-events-none text-[10px] pl-1 shrink-0">{medalIcon}</span>
+                                                            )}
                                                             <input
                                                                 ref={(el) => {
                                                                     inputRefs.current[cellKey] = el;
                                                                 }}
                                                                 type="text"
-                                                                value={isCellEditing ? cellDraft : rawVal}
+                                                                value={isCellEditing ? cellDraft : displayTime}
                                                                 placeholder="—"
-                                                                title={finalTime ? `Giờ gốc: ${rawVal} • Sau tạ (+${stats.penaltySec}s): ${finalTime}` : 'Nhập giây (vd: 45, 1m05s)'}
+                                                                title={
+                                                                    finalTime
+                                                                        ? `${medalIcon ? `Hạng ${cellRank} • ` : ''}Giờ gốc: ${displayTime} • Sau tạ (+${stats.penaltySec}s): ${finalTime}`
+                                                                        : medalIcon
+                                                                            ? `Hạng ${cellRank} · ${displayTime}`
+                                                                            : 'Nhập giây (vd: 45, 1.05 -> 1m05s)'
+                                                                }
                                                                 onFocus={() => {
                                                                     if (committedCellRef.current === cellKey) {
                                                                         committedCellRef.current = null;
                                                                     }
                                                                     setEditingCellKey(cellKey);
-                                                                    setCellDraft(rawVal);
+                                                                    setCellDraft(displayTime);
                                                                 }}
                                                                 onChange={(e) => setCellDraft(e.target.value)}
                                                                 onBlur={() => {
@@ -1080,13 +1245,12 @@ export default function SatTuongSheetView({
                                                                         commitCell(row, col.id, draftVal);
                                                                         focusCell(rIdx + 1, cIdx);
                                                                     } else if (e.key === 'Tab') {
-                                                                        const cols = selectedMonth.cols || [];
                                                                         const nextColIdx = cIdx + (e.shiftKey ? -1 : 1);
-                                                                        if (nextColIdx >= 0 && nextColIdx < cols.length) {
+                                                                        if (nextColIdx >= 0 && nextColIdx < visibleCols.length) {
                                                                             e.preventDefault();
                                                                             committedCellRef.current = cellKey;
                                                                             const draftVal = cellDraft;
-                                                                            const targetColId = cols[nextColIdx].id;
+                                                                            const targetColId = visibleCols[nextColIdx].id;
                                                                             setEditingCellKey(null);
                                                                             commitCell(row, col.id, draftVal);
                                                                             window.requestAnimationFrame(() => focusCellById(row.rowId, targetColId));
@@ -1102,20 +1266,14 @@ export default function SatTuongSheetView({
                                                                     } else if (e.key === 'Escape') {
                                                                         committedCellRef.current = cellKey;
                                                                         setEditingCellKey(null);
-                                                                        setCellDraft(rawVal);
+                                                                        setCellDraft(displayTime);
                                                                         e.currentTarget.blur();
                                                                     }
                                                                 }}
-                                                                className={`w-full h-8 px-2 text-center font-mono text-xs rounded-lg border transition-all focus:outline-none ${
-                                                                    isCellEditing
-                                                                        ? 'bg-zinc-900 border-emerald-400 text-white ring-1 ring-emerald-400/40'
-                                                                        : rawVal
-                                                                            ? 'bg-amber-500/5 border-transparent hover:border-zinc-700 text-amber-200 font-bold'
-                                                                            : 'bg-transparent border-transparent hover:border-zinc-800 text-zinc-600'
-                                                                }`}
+                                                                className={`w-full h-8 px-1.5 text-center font-mono text-xs rounded-lg border transition-all focus:outline-none ${cellStyleClass}`}
                                                             />
                                                             {finalTime && !isCellEditing && (
-                                                                <span className="pointer-events-none text-[9px] font-mono text-zinc-500 ml-0.5 hidden xl:inline">
+                                                                <span className="pointer-events-none text-[9px] font-mono text-zinc-400 pr-1 hidden xl:inline shrink-0">
                                                                     ({finalTime})
                                                                 </span>
                                                             )}
@@ -1125,9 +1283,10 @@ export default function SatTuongSheetView({
                                                             className="py-1.5 px-2 font-mono text-xs"
                                                             title={finalTime ? `Sau tạ (+${stats.penaltySec}s): ${finalTime}` : undefined}
                                                         >
-                                                            {rawVal ? (
+                                                            {displayTime ? (
                                                                 <span className="text-amber-200 font-bold">
-                                                                    {rawVal}
+                                                                    {medalIcon && <span className="mr-0.5">{medalIcon}</span>}
+                                                                    {displayTime}
                                                                     {finalTime && (
                                                                         <span className="text-[10px] text-zinc-500 font-normal ml-1">
                                                                             ({finalTime})
