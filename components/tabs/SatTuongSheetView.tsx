@@ -394,38 +394,51 @@ export default function SatTuongSheetView({
 
     const handleAddWeeklyPairCols = async () => {
         if (!selectedMonth || !isEditable) return;
+        const schedSlots = [bossRotation?.schedule?.tuesday, bossRotation?.schedule?.thursday]
+            .filter((s: any) => s && s.boss && s.monthKey === selectedMonth.monthKey);
+
         const weekNum = Math.max(1, maxWeekInMonth + 1);
-        const candidates = [targetBoss1, targetBoss2].filter(Boolean);
+        const candidates: Array<{ boss: string; week: number; dayTag?: string; slotKey?: string }> =
+            schedSlots.length > 0
+                ? schedSlots.map((s: any) => ({ boss: s.boss, week: s.week, dayTag: s.dateLabel, slotKey: s.slotKey }))
+                : [targetBoss1, targetBoss2].filter(Boolean).map((b) => ({ boss: b, week: weekNum }));
+
         if (candidates.length === 0) {
-            alert('Chưa có cặp Boss mục tiêu trong boss_rotation. Vui lòng thêm cột thủ công.');
+            alert('Chưa có cặp Boss mục tiêu thuộc tháng này trong boss_rotation. Vui lòng thêm cột thủ công.');
             return;
         }
 
-        const existingTitles = new Set(selectedMonth.cols.map((c) => c.title.toLowerCase().trim()));
         const nextCols = [...selectedMonth.cols];
         let added = 0;
 
-        candidates.forEach((bossFull) => {
-            const shortName = resolveBossDisplayShortName(bossFull);
-            const title = `${shortName} Tuần ${weekNum}`;
-            if (!existingTitles.has(title.toLowerCase())) {
+        candidates.forEach((item) => {
+            const shortName = resolveBossDisplayShortName(item.boss);
+            const title = `${shortName} Tuần ${item.week}`;
+            const exists = nextCols.some(
+                (c) =>
+                    (item.slotKey && c.slotKey === item.slotKey) ||
+                    c.title.toLowerCase() === title.toLowerCase()
+            );
+            if (!exists) {
                 nextCols.push({
                     id: makeUniqueId('c', nextCols.length + 1),
                     title,
-                    week: weekNum,
-                    bossName: bossFull
+                    week: item.week,
+                    bossName: item.boss,
+                    ...(item.dayTag ? { dayTag: item.dayTag } : {}),
+                    ...(item.slotKey ? { slotKey: item.slotKey } : {})
                 });
                 added++;
             }
         });
 
         if (added === 0) {
-            alert(`Các cột Boss Tuần ${weekNum} đã tồn tại trong bảng.`);
+            alert(`Các cột Boss của tuần lịch này đã tồn tại trong bảng.`);
             return;
         }
 
         await persistMonth({ ...selectedMonth, cols: nextCols }, {
-            msg: `Đã thêm ${added} cột Boss Tuần ${weekNum}`
+            msg: `Đã thêm ${added} cột Boss theo lịch`
         });
     };
 
@@ -601,13 +614,18 @@ export default function SatTuongSheetView({
 
         const seededRows = buildRowsSyncedWithDanhLuc([], danhLuc);
         const initialCols: SatTuongBossCol[] = [];
-        [targetBoss1, targetBoss2].filter(Boolean).forEach((b, idx) => {
-            const shortName = resolveBossDisplayShortName(b);
+        const schedSlots = [bossRotation?.schedule?.tuesday, bossRotation?.schedule?.thursday]
+            .filter((s: any) => s && s.boss && s.monthKey === nextKey);
+
+        schedSlots.forEach((s: any, idx: number) => {
+            const shortName = resolveBossDisplayShortName(s.boss);
             initialCols.push({
                 id: makeUniqueId('c', idx + 1),
-                title: `${shortName} Tuần 1`,
-                week: 1,
-                bossName: b
+                title: `${shortName} Tuần ${s.week || 1}`,
+                week: s.week || 1,
+                bossName: s.boss,
+                dayTag: s.dateLabel,
+                slotKey: s.slotKey
             });
         });
 
@@ -1069,8 +1087,13 @@ export default function SatTuongSheetView({
                                                         </button>
                                                     )}
                                                 </div>
-                                                <div className="text-[9px] font-mono font-normal text-zinc-500">
-                                                    {colCount} người
+                                                <div className="text-[9px] font-mono font-normal text-zinc-500 flex items-center justify-center gap-1">
+                                                    {col.dayTag && (
+                                                        <span className="px-1 py-0.2 rounded bg-indigo-500/15 text-indigo-300 font-bold">
+                                                            {col.dayTag}
+                                                        </span>
+                                                    )}
+                                                    <span>{colCount} người</span>
                                                 </div>
                                             </div>
                                         )}

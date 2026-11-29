@@ -5,6 +5,8 @@ export interface SatTuongBossCol {
     title: string;
     week: number;
     bossName?: string;
+    dayTag?: string;
+    slotKey?: string;
 }
 
 export interface SatTuongRow {

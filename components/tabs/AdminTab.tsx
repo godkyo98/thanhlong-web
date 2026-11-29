@@ -601,15 +601,15 @@ export default function AdminTab({
             {/* ================= SECTION 0: BẢNG SHEET SÁT TƯỚNG (CÁN BỘ + BANG CHỦ) ================= */}
             {(isMaster || isOfficer) && activeSection === 'sattuong' && (
                 <div className="space-y-4">
-                    <div className="bg-zinc-900/75 border border-rose-500/30 rounded-2xl px-4 py-3 flex flex-wrap items-center gap-2 text-xs">
-                        <span className="font-black uppercase text-rose-300 tracking-wider">🎯 Boss Tuần Này:</span>
-                        <span className="px-2.5 py-1 rounded-xl bg-rose-950/60 border border-rose-500/35 text-amber-200 font-bold">
-                            1️⃣ {targetBoss1 || 'Chưa bốc'}
-                        </span>
-                        <span className="px-2.5 py-1 rounded-xl bg-rose-950/60 border border-rose-500/35 text-amber-200 font-bold">
-                            2️⃣ {targetBoss2 || 'Chưa bốc'}
-                        </span>
-                    </div>
+                        <div className="bg-zinc-900/75 border border-rose-500/30 rounded-2xl px-4 py-3 flex flex-wrap items-center gap-2 text-xs">
+                            <span className="font-black uppercase text-rose-300 tracking-wider">🎯 Boss Tuần Này (T3 &amp; T5):</span>
+                            <span className="px-2.5 py-1 rounded-xl bg-rose-950/60 border border-rose-500/35 text-amber-200 font-bold">
+                                1️⃣ {bossRotation?.schedule?.tuesday ? `[${bossRotation.schedule.tuesday.dateLabel}] ` : ''}{targetBoss1 || 'Chưa bốc'}
+                            </span>
+                            <span className="px-2.5 py-1 rounded-xl bg-rose-950/60 border border-rose-500/35 text-amber-200 font-bold">
+                                2️⃣ {bossRotation?.schedule?.thursday ? `[${bossRotation.schedule.thursday.dateLabel}] ` : ''}{targetBoss2 || 'Chưa bốc'}
+                            </span>
+                        </div>
 
                     <SatTuongSheetView
                         sheetDoc={satTuongSheet}

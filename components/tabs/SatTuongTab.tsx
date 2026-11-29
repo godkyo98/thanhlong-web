@@ -791,7 +791,9 @@ export default function SatTuongTab({
                         </div>
                         <div className="min-w-0">
                             <div className="text-[10px] font-black uppercase text-amber-400 tracking-wider">
-                                Mục Tiêu 1
+                                {bossRotation?.schedule?.tuesday
+                                    ? `Mục Tiêu 1 • ${bossRotation.schedule.tuesday.dateLabel} (${bossRotation.schedule.tuesday.monthTitle} Tuần ${bossRotation.schedule.tuesday.week})`
+                                    : 'Mục Tiêu 1 • Thứ 3'}
                             </div>
                             <div className="text-lg font-black text-white truncate mt-0.5">
                                 🔥 {targetBoss1 || 'Đang chờ bốc thăm...'} 🔥
@@ -806,7 +808,9 @@ export default function SatTuongTab({
                         </div>
                         <div className="min-w-0">
                             <div className="text-[10px] font-black uppercase text-amber-400 tracking-wider">
-                                Mục Tiêu 2
+                                {bossRotation?.schedule?.thursday
+                                    ? `Mục Tiêu 2 • ${bossRotation.schedule.thursday.dateLabel} (${bossRotation.schedule.thursday.monthTitle} Tuần ${bossRotation.schedule.thursday.week})`
+                                    : 'Mục Tiêu 2 • Thứ 5'}
                             </div>
                             <div className="text-lg font-black text-white truncate mt-0.5">
                                 🔥 {targetBoss2 || 'Đang chờ bốc thăm...'} 🔥
