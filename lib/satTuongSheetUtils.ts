@@ -7,6 +7,7 @@ export interface SatTuongBossCol {
     bossName?: string;
     dayTag?: string;
     slotKey?: string;
+    manualOverride?: boolean;
 }
 
 export interface SatTuongRow {

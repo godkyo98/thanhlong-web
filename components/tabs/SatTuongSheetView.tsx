@@ -244,7 +244,12 @@ export default function SatTuongSheetView({
 
     const persistMonth = async (
         nextMonth: SatTuongMonthSheet,
-        opts?: { setActiveMonthKey?: string; extraMonths?: Record<string, SatTuongMonthSheet>; msg?: string }
+        opts?: {
+            setActiveMonthKey?: string;
+            extraMonths?: Record<string, SatTuongMonthSheet>;
+            nextBossRotation?: Record<string, any>;
+            msg?: string;
+        }
     ) => {
         setSaveStatus('saving');
         setSaveMessage(opts?.msg || 'Đang lưu & đồng bộ...');
@@ -273,6 +278,10 @@ export default function SatTuongSheetView({
                 setDoc(doc(db, 'thanhlong_config', 'sat_tuong_sheet'), sheetPatch, { merge: true })
             ];
 
+            if (opts?.nextBossRotation) {
+                writes.push(setDoc(doc(db, 'thanhlong_config', 'boss_rotation'), opts.nextBossRotation));
+            }
+
             const targetActiveKey = opts?.setActiveMonthKey || sheetDoc?.activeMonthKey;
             if (cleanMonth.monthKey === targetActiveKey) {
                 const snapshot = buildSatTuongDataSnapshot(
@@ -280,7 +289,7 @@ export default function SatTuongSheetView({
                     danhLuc,
                     satTuongData,
                     tuViData,
-                    bossRotation
+                    opts?.nextBossRotation || bossRotation
                 );
                 writes.push(setDoc(doc(db, 'thanhlong_config', 'sat_tuong_data'), snapshot));
             }
@@ -495,18 +504,81 @@ export default function SatTuongSheetView({
             setEditingColId(null);
             return;
         }
-        const trimmed = colTitleDraft.trim();
+        const rawTrimmed = colTitleDraft.trim();
         setEditingColId(null);
-        if (!trimmed || trimmed === col.title) return;
+        if (!rawTrimmed || rawTrimmed === col.title) return;
 
-        const weekMatch = trimmed.match(/tuần\s*(\d+)/i);
+        // Strip optional "(English Name)" if picked from datalist and auto-keep "Tuần X"
+        const rawNoEn = rawTrimmed.replace(/\([^)]*\)/g, '').trim();
+        const weekMatch = rawNoEn.match(/tuần\s*(\d+)/i);
         const week = weekMatch ? parseInt(weekMatch[1], 10) : col.week;
+        const cleanTitle = !weekMatch && week > 0 ? `${rawNoEn} Tuần ${week}` : rawNoEn;
+
+        // Match full Boss name from BOSS_SAT_TUONG catalog
+        const bossBaseLower = cleanTitle.replace(/tuần\s*\d+/i, '').trim().toLowerCase();
+        const matchedCatalogBoss = bossCatalog.find((b) => {
+            const bShort = resolveBossDisplayShortName(b).toLowerCase();
+            return b.toLowerCase() === rawTrimmed.toLowerCase() || bShort === bossBaseLower || bShort.includes(bossBaseLower) || bossBaseLower.includes(bShort);
+        });
+        const resolvedBossName = matchedCatalogBoss || col.bossName;
 
         const nextCols = selectedMonth.cols.map((c) =>
-            c.id === col.id ? { ...c, title: trimmed, week } : c
+            c.id === col.id
+                ? {
+                    ...c,
+                    title: cleanTitle,
+                    week,
+                    ...(resolvedBossName ? { bossName: resolvedBossName } : {}),
+                    manualOverride: true
+                }
+                : c
         );
+
+        // Nếu cột này gắn với lịch T3/T5 hiện hành trong boss_rotation -> đồng bộ luôn boss_rotation!
+        let nextBossRotation: Record<string, any> | undefined;
+        if (bossRotation?.schedule && resolvedBossName) {
+            const tueSlot = bossRotation.schedule.tuesday;
+            const thuSlot = bossRotation.schedule.thursday;
+            const matchTue = Boolean((col.slotKey && tueSlot?.slotKey === col.slotKey) || (col.dayTag && tueSlot?.dateLabel === col.dayTag));
+            const matchThu = Boolean((col.slotKey && thuSlot?.slotKey === col.slotKey) || (col.dayTag && thuSlot?.dateLabel === col.dayTag));
+
+            if (matchTue || matchThu) {
+                const updatedBr = JSON.parse(JSON.stringify(bossRotation));
+                const slotSide = matchTue ? 'tuesday' : 'thursday';
+                const oldBoss = updatedBr.schedule[slotSide]?.boss;
+                updatedBr.schedule[slotSide].boss = resolvedBossName;
+
+                const picked = Array.isArray(updatedBr.pickedBosses) ? [...updatedBr.pickedBosses] : [tueSlot?.boss, thuSlot?.boss].filter(Boolean);
+                picked[matchTue ? 0 : 1] = resolvedBossName;
+                updatedBr.pickedBosses = picked;
+
+                if (oldBoss && oldBoss !== resolvedBossName) {
+                    if (Array.isArray(updatedBr.used)) {
+                        updatedBr.used = updatedBr.used.map((b: string) => (b === oldBoss ? resolvedBossName : b));
+                    }
+                    if (Array.isArray(updatedBr.seasonUsed)) {
+                        const stillInUsed = Array.isArray(updatedBr.used) && updatedBr.used.includes(oldBoss);
+                        if (!stillInUsed) {
+                            updatedBr.seasonUsed = updatedBr.seasonUsed.filter((b: string) => b !== oldBoss);
+                        }
+                        if (!updatedBr.seasonUsed.includes(resolvedBossName)) {
+                            updatedBr.seasonUsed.push(resolvedBossName);
+                        }
+                    }
+                }
+
+                if (updatedBr.currentBoss === oldBoss || matchTue) {
+                    updatedBr.currentBoss = resolvedBossName;
+                }
+                nextBossRotation = updatedBr;
+            }
+        }
+
         await persistMonth({ ...selectedMonth, cols: nextCols }, {
-            msg: `Đã đổi tên cột thành "${trimmed}"`
+            ...(nextBossRotation ? { nextBossRotation } : {}),
+            msg: nextBossRotation
+                ? `Đã đổi Boss thành "${cleanTitle}" & đồng bộ lịch tuần`
+                : `Đã đổi tên cột thành "${cleanTitle}"`
         });
     };
 
@@ -1052,6 +1124,7 @@ export default function SatTuongSheetView({
                                         {isEditingHeader ? (
                                             <input
                                                 type="text"
+                                                list="sattuong-boss-datalist"
                                                 autoFocus
                                                 value={colTitleDraft}
                                                 onChange={(e) => setColTitleDraft(e.target.value)}
