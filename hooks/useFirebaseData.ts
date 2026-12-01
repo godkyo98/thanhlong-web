@@ -10,8 +10,6 @@ export default function useFirebaseData() {
     const [wwmData, setWwmData] = useState<any>(null);
     const [playerProfiles, setPlayerProfiles] = useState<any>(null);
     const [tuViData, setTuViData] = useState<any>(null);
-    const [giftcodeData, setGiftcodeData] = useState<any>(null);
-    const [giftcodeClaims, setGiftcodeClaims] = useState<any>(null);
     const [pointData, setPointData] = useState<any>(null);
     const [satTuongData, setSatTuongData] = useState<any>(null);
     const [satTuongMeta, setSatTuongMeta] = useState<any>(null);
@@ -29,8 +27,6 @@ export default function useFirebaseData() {
         const unsub3 = onSnapshot(doc(db, 'thanhlong_config', 'wwm_data'), (snap) => setWwmData(snap.exists() ? snap.data() : { VO_HOC_LIST: [], LUNJIAN_RANK_MAP: {} }));
         const unsub4 = onSnapshot(doc(db, 'thanhlong_config', 'player_profiles'), (snap) => setPlayerProfiles(snap.exists() ? snap.data() : {}));
         const unsub5 = onSnapshot(doc(db, 'thanhlong_config', 'chat_rank_data'), (snap) => setTuViData(snap.exists() ? snap.data() : {}));
-        const unsub6 = onSnapshot(doc(db, 'thanhlong_config', 'giftcode_data'), (snap) => setGiftcodeData(snap.exists() ? snap.data() : { codes: {} }));
-        const unsub7 = onSnapshot(doc(db, 'thanhlong_config', 'giftcode_claims'), (snap) => setGiftcodeClaims(snap.exists() ? snap.data() : {}));
         const unsub8 = onSnapshot(doc(db, 'thanhlong_config', 'points_data'), (snap) => setPointData(snap.exists() ? snap.data() : {}));
         
         // 🟢 SÁT TƯỚNG DATA & METADATA
@@ -81,12 +77,12 @@ export default function useFirebaseData() {
 
         return () => { 
             unsub1(); unsub2(); unsub3(); unsub4(); unsub5(); 
-            unsub6(); unsub7(); unsub8(); unsub9(); unsub9b(); unsub9c(); unsub9d(); unsub9e(); unsub9f(); unsub10(); unsub11(); 
+            unsub8(); unsub9(); unsub9b(); unsub9c(); unsub9d(); unsub9e(); unsub9f(); unsub10(); unsub11(); 
         };
     }, []);
 
     return { 
         danhLuc, talent, wwmData, playerProfiles, tuViData, 
-        giftcodeData, giftcodeClaims, pointData, satTuongData, satTuongMeta, satTuongSheet, bossRotation, guildOfficers, webNotifications, wwmBuilds 
+        pointData, satTuongData, satTuongMeta, satTuongSheet, bossRotation, guildOfficers, webNotifications, wwmBuilds 
     };
 }

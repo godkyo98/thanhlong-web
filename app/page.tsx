@@ -13,16 +13,15 @@ import TuViTab from "@/components/tabs/TuViTab";
 import SoiAccTab from "@/components/tabs/SoiAccTab";
 import TalentTab from "@/components/tabs/TalentTab";
 import AdminTab, { AdminSection } from "@/components/tabs/AdminTab";
-import GiftcodeTab from "@/components/tabs/GiftcodeTab";
 import SatTuongTab from "@/components/tabs/SatTuongTab";
 
 import WwmBuildsTab from "@/components/tabs/WwmBuildsTab";
 import PvpTournamentTab from "@/components/tabs/PvpTournamentTab";
 import ThongBaoTab from "@/components/tabs/ThongBaoTab";
 
-export type TabKey = 'home' | 'danhluc' | 'talent' | 'sattuong' | 'soi_acc' | 'admin' | 'tuvi' | 'giftcode' | 'point' | 'builds' | 'pvp' | 'thongbao';
+export type TabKey = 'home' | 'danhluc' | 'talent' | 'sattuong' | 'soi_acc' | 'admin' | 'tuvi' | 'point' | 'builds' | 'pvp' | 'thongbao';
 
-const VALID_TABS: TabKey[] = ['home', 'danhluc', 'talent', 'sattuong', 'soi_acc', 'admin', 'tuvi', 'giftcode', 'point', 'builds', 'pvp', 'thongbao'];
+const VALID_TABS: TabKey[] = ['home', 'danhluc', 'talent', 'sattuong', 'soi_acc', 'admin', 'tuvi', 'point', 'builds', 'pvp', 'thongbao'];
 
 const TAB_LABELS: Record<TabKey, { icon: string; title: string }> = {
     home: { icon: '⛩️', title: 'Chính Điện Thanh Long' },
@@ -30,7 +29,6 @@ const TAB_LABELS: Record<TabKey, { icon: string; title: string }> = {
     tuvi: { icon: '🏆', title: 'Bảng Phong Thần Tu Vi' },
     talent: { icon: '👹', title: 'Bảng Cáo Thị Thiên Phú Boss' },
     soi_acc: { icon: '🪞', title: 'Đài Chiếu Yêu · Khoe Build & Chỉ Số Quần Hùng' },
-    giftcode: { icon: '🎁', title: 'Tàng Bảo Các (Giftcode)' },
     point: { icon: '💰', title: 'Bảng Vàng Công Trạng' },
     sattuong: { icon: '👹', title: 'Bảng Chiến Thần Sát Tướng' },
 
@@ -49,7 +47,7 @@ export default function Home() {
 
     const { 
         danhLuc, talent, wwmData, playerProfiles, tuViData, 
-        giftcodeData, giftcodeClaims, pointData, satTuongData, satTuongMeta, satTuongSheet, bossRotation, guildOfficers, webNotifications, wwmBuilds 
+        pointData, satTuongData, satTuongMeta, satTuongSheet, bossRotation, guildOfficers, webNotifications, wwmBuilds 
     } = useFirebaseData();
 
     const [lastSeenNotifAt, setLastSeenNotifAt] = useState<number>(0);
@@ -269,15 +267,6 @@ export default function Home() {
                         onSectionChange={setAdminSection}
                         onOpenPublicMerit={() => setActiveTab('danhluc', 'merit')}
                         onOpenPublicSatTuong={() => setActiveTab('sattuong')}
-                    />
-                )}
-                {activeTab === 'giftcode' && (
-                    <GiftcodeTab 
-                        giftcodeData={giftcodeData} 
-                        giftcodeClaims={giftcodeClaims} 
-                        danhLuc={danhLuc}
-                        session={session}
-                        isMaster={isMaster}
                     />
                 )}
                 {activeTab === 'thongbao' && (

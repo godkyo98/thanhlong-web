@@ -179,13 +179,23 @@ export default function HomeTab({
                         </div>
                     </div>
 
-                    <div onClick={() => setActiveTab('giftcode')} className="group bg-zinc-900/40 border border-zinc-800/80 hover:border-rose-500/30 rounded-2xl p-5 cursor-pointer transition-all duration-300 hover:-translate-y-1 shadow-md hover:shadow-[0_10px_20px_rgba(244,63,94,0.05)] flex flex-col justify-between">
+                    <a
+                        href="https://codes.yar.gg/"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="group bg-zinc-900/40 border border-zinc-800/80 hover:border-rose-500/30 rounded-2xl p-5 cursor-pointer transition-all duration-300 hover:-translate-y-1 shadow-md hover:shadow-[0_10px_20px_rgba(244,63,94,0.05)] flex flex-col justify-between"
+                    >
                         <div>
-                            <div className="text-3xl mb-3 group-hover:scale-110 transition-transform origin-left">🎁</div>
+                            <div className="flex items-start justify-between mb-3">
+                                <div className="text-3xl group-hover:scale-110 transition-transform origin-left">🎁</div>
+                                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-300 border border-rose-500/20">
+                                    codes.yar.gg ↗
+                                </span>
+                            </div>
                             <h4 className="text-base font-bold text-zinc-200 group-hover:text-rose-400 transition-colors">Tàng Bảo Các</h4>
-                            <p className="text-[11px] text-zinc-500 leading-relaxed mt-1.5">Sao chép Giftcode phúc lợi sơn môn thần tốc, kiểm soát tiến độ claimed.</p>
+                            <p className="text-[11px] text-zinc-500 leading-relaxed mt-1.5">Tra cứu &amp; sao chép toàn bộ Redeem Code Where Winds Meet mới nhất tại codes.yar.gg.</p>
                         </div>
-                    </div>
+                    </a>
 
                     
                     <div onClick={() => setActiveTab('sattuong')} className="group bg-zinc-900/40 border border-zinc-800/80 hover:border-rose-500/30 rounded-2xl p-5 cursor-pointer transition-all duration-300 hover:-translate-y-1 shadow-md hover:shadow-[0_10px_20px_rgba(239,68,68,0.05)] flex flex-col justify-between">
