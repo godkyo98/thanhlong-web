@@ -203,6 +203,50 @@ export function extractCompletedPlayersFromRecords(
     return out;
 }
 
+function parseColSortMeta(col: SatTuongBossCol, fallbackYear = 2026) {
+    let dateKey = '';
+    let daySlotRank = 2;
+    const slotKey = String(col?.slotKey || '').trim();
+    const slotMatch = slotKey.match(/^(\d{4}-\d{2}-\d{2})(?:_(t3|t5))?/i);
+    if (slotMatch) {
+        dateKey = slotMatch[1];
+        if (slotMatch[2]) {
+            daySlotRank = slotMatch[2].toLowerCase() === 't3' ? 0 : 1;
+        }
+    }
+    const dayTag = String(col?.dayTag || '').trim();
+    if (!dateKey && dayTag) {
+        const dMatch = dayTag.match(/(\d{1,2})\/(\d{1,2})/);
+        if (dMatch) {
+            const dd = dMatch[1].padStart(2, '0');
+            const mm = dMatch[2].padStart(2, '0');
+            dateKey = `${fallbackYear}-${mm}-${dd}`;
+        }
+    }
+    if (daySlotRank === 2 && dayTag) {
+        if (/^T3\b/i.test(dayTag)) daySlotRank = 0;
+        else if (/^T5\b/i.test(dayTag)) daySlotRank = 1;
+    }
+    return { dateKey, daySlotRank };
+}
+
+export function sortSatTuongCols(cols: SatTuongBossCol[], fallbackYear = 2026): SatTuongBossCol[] {
+    if (!Array.isArray(cols) || cols.length <= 1) return Array.isArray(cols) ? [...cols] : [];
+    return cols
+        .map((col, idx) => ({ col, idx, ...parseColSortMeta(col, fallbackYear) }))
+        .sort((a, b) => {
+            if (a.dateKey && b.dateKey && a.dateKey !== b.dateKey) {
+                return a.dateKey.localeCompare(b.dateKey);
+            }
+            const wA = a.col.week && a.col.week > 0 ? a.col.week : 999;
+            const wB = b.col.week && b.col.week > 0 ? b.col.week : 999;
+            if (wA !== wB) return wA - wB;
+            if (a.daySlotRank !== b.daySlotRank) return a.daySlotRank - b.daySlotRank;
+            return a.idx - b.idx;
+        })
+        .map((item) => item.col);
+}
+
 export function computeSatTuongMonthDerived(
     monthSheet: SatTuongMonthSheet | null | undefined,
     danhLuc: Record<string, any> = {},
@@ -222,7 +266,7 @@ export function computeSatTuongMonthDerived(
     };
     if (!monthSheet) return empty;
 
-    const cols = Array.isArray(monthSheet.cols) ? monthSheet.cols : [];
+    const cols = sortSatTuongCols(Array.isArray(monthSheet.cols) ? monthSheet.cols : [], monthSheet.year);
     const rows = Array.isArray(monthSheet.rows) ? monthSheet.rows : [];
     const bossRecords: Record<string, DerivedBossRecord[]> = {};
     const monthlyPoints: Record<string, number> = {};

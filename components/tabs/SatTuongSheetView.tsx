@@ -18,6 +18,7 @@ import {
     parseSheetSeconds,
     formatSheetSeconds,
     resolveBossDisplayShortName,
+    sortSatTuongCols,
     getNowMs,
     makeUniqueId
 } from '@/lib/satTuongSheetUtils';
@@ -141,7 +142,7 @@ export default function SatTuongSheetView({
     }, [selectedMonth]);
 
     const visibleCols = useMemo(() => {
-        const cols = selectedMonth?.cols || [];
+        const cols = sortSatTuongCols(selectedMonth?.cols || [], selectedMonth?.year);
         if (selectedWeek === 'ALL') return cols;
         const filtered = cols.filter((c) => c.week === selectedWeek);
         return filtered.length > 0 ? filtered : cols;
@@ -257,6 +258,7 @@ export default function SatTuongSheetView({
             const stamp = getNowMs();
             const cleanMonth: SatTuongMonthSheet = {
                 ...nextMonth,
+                cols: sortSatTuongCols(nextMonth.cols || [], nextMonth.year),
                 updatedAt: stamp,
                 updatedBy: actorName
             };
