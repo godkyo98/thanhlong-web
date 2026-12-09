@@ -472,6 +472,20 @@ export const DEFAULT_ATTUNEMENT_OPTIONS: AttunementOption[] = [
         trapWarning: 'BẪY ĐỊNH ÂM: Chỉ tăng lốc xoáy của Quạt, không dùng tối ưu Boss PvE!'
     },
     {
+        key: 'HEALING_UP',
+        labelVi: '✅ [Chuẩn Heal · v2.5] Tăng Trị Liệu (Healing Up · đã sửa lỗi v2.5)',
+        labelEn: 'Healing Up (v2.5 Fixed)',
+        side: 'both',
+        isBiS: true
+    },
+    {
+        key: 'SOULSHADE_HERBAL_SPECIAL',
+        labelVi: '✅ [Soulshade Umbrella · v2.5] Định Âm Đặc Kỹ (tăng hồi máu Herbal Resonance)',
+        labelEn: 'Soulshade Umbrella: Special Skill Attunement (Herbal Resonance)',
+        side: 'right',
+        isBiS: true
+    },
+    {
         key: 'TRAP_SILKBIND_WINGS',
         labelVi: '🚨 [BẪY] Định âm nhánh Silkbind: Wings (Trống Eo + Quạt)',
         labelEn: 'Trap: Silkbind Wings Attunement',
@@ -3908,18 +3922,35 @@ ${statKeysCatalog}`;
                             </div>
                         </div>
 
-                        <details open className="group rounded-xl bg-amber-500/10 border border-amber-500/25 px-3.5 py-2.5 text-[11px] text-amber-200/90">
-                            <summary className="font-black text-amber-300 uppercase tracking-wider text-[10px] cursor-pointer select-none flex items-center justify-between list-none">
-                                <span>📢 Lưu ý Cân Bằng Tâm Pháp &amp; Võ Học Patch 2.4 (13/11)</span>
-                                <span className="text-[10px] text-amber-400/80 font-bold normal-case group-open:hidden">Xem chi tiết ▾</span>
-                                <span className="text-[10px] text-amber-400/80 font-bold normal-case hidden group-open:inline">Thu gọn ▴</span>
-                            </summary>
-                            <div className="mt-2 space-y-1 leading-relaxed">
-                                <div>• <b>Thunderous Bloom (Khiên Ty):</b> Đổi từ +15% HP DMG thành <b>+10 Xuyên Phá Ngoại Công &amp; +10 Xuyên Phá Khiên Ty</b> (Tầng 4 lên +20 mỗi loại; Tầng 6 hồi tầng khi đánh <code>[Qi Anomaly]</code>).</div>
-                                <div>• <b>Inkwell Fan [Moonlit Startle]:</b> Đổi +30% Crit Rate thành <b>+15% Crit DMG</b> + <code>[Empty Peak]</code> (giảm overcap Crit Rate khi build đồ).</div>
-                                <div>• <b>Jadeware + Mountain&apos;s Might:</b> Đồng bộ thời gian hiệu lực <b>12 giây</b> (100% uptime).</div>
-                            </div>
-                        </details>
+                        <div className="space-y-2">
+                            <details open className="group rounded-xl bg-emerald-500/10 border border-emerald-500/30 px-3.5 py-2.5 text-[11px] text-emerald-100/90">
+                                <summary className="font-black text-emerald-300 uppercase tracking-wider text-[10px] cursor-pointer select-none flex items-center justify-between list-none">
+                                    <span>📢 Lưu ý Võ Học, Kỳ Thuật &amp; Định Âm Chính — Patch 2.5 (10/12 · Toàn Cục)</span>
+                                    <span className="text-[10px] text-emerald-400/80 font-bold normal-case group-open:hidden">Xem chi tiết ▾</span>
+                                    <span className="text-[10px] text-emerald-400/80 font-bold normal-case hidden group-open:inline">Thu gọn ▴</span>
+                                </summary>
+                                <div className="mt-2 space-y-1 leading-relaxed">
+                                    <div>• <b>Định Âm &amp; Hồi Máu (<code>[Healing Up]</code> &amp; <code>Soulshade Umbrella</code>):</b> Sửa lỗi hiệu ứng bất thường của dòng Định âm <code>[Healing Up]</code>; Đặc kỹ <code>[Herbal Resonance]</code> của <b>Ngàn Hương Dẫn Hồn Cổ (Soulshade Umbrella)</b> nay nhận đầy đủ tăng cường tự hồi máu từ dòng Định âm Đặc kỹ (<i>Special Skill Attunement</i>).</div>
+                                    <div>• <b>Quyền / Thủ Giáp (<code>Gauntlets</code>):</b> Đòn đánh nhảy (<i>jumping strikes</i>) chỉ có thể bị Hóa Giải (<i>Deflect</i>) tối đa <b>1 lần</b> (giảm từ 2 lần).</div>
+                                    <div>• <b>Kỳ Thuật chung (<code>Drunken Poet</code> &amp; <code>Dragon&apos;s Breath: Smolder</code>):</b> Mở Thiên phú Cơ bản <code>[Mystic Skill Enlightenment]</code> có thể lĩnh ngộ <b>Biến thể Chiêu thức</b> mới cho <b>Drunken Poet</b> (<i>Thái Bạch Say Trăng</i>); hiệu ứng <code>Dragon&apos;s Breath: Smolder</code> chỉ còn hiển thị phần cháy âm ỉ do chính bản thân gây ra.</div>
+                                    <div>• <b>Võ học &amp; Vũ khí khác (Toàn cục):</b> Bổ sung thông tin &amp; thế đánh trong <i>The Secret Record of Jianghu</i> (gồm cả <b>Museflow Waist Drum</b> &amp; <b>Willowbend Fan</b>, kèm sửa hoạt ảnh Boss khi kết liễu bằng <b>Museflow Waist Drum</b>); tối ưu VFX Đặc kỹ <b>Everspring Umbrella</b>, SFX <b>Infernal Twinblades</b>, và sửa lỗi né bằng <b>Dual Blades</b> (chưa gắn võ học) không tốn Thể lực (<i>Endurance</i>).</div>
+                                    <div className="text-[10px] text-zinc-400 pt-0.5">* Không bao gồm các chỉnh sửa cân bằng riêng của chế độ <i>Transdust Ruins</i> (chỉ áp dụng nội bộ trong chế độ đó).</div>
+                                </div>
+                            </details>
+
+                            <details className="group rounded-xl bg-amber-500/10 border border-amber-500/25 px-3.5 py-2 text-[11px] text-amber-200/90">
+                                <summary className="font-black text-amber-300 uppercase tracking-wider text-[10px] cursor-pointer select-none flex items-center justify-between list-none">
+                                    <span>📜 Lưu ý Cân Bằng Tâm Pháp &amp; Võ Học Patch 2.4 (13/11)</span>
+                                    <span className="text-[10px] text-amber-400/80 font-bold normal-case group-open:hidden">Xem chi tiết ▾</span>
+                                    <span className="text-[10px] text-amber-400/80 font-bold normal-case hidden group-open:inline">Thu gọn ▴</span>
+                                </summary>
+                                <div className="mt-2 space-y-1 leading-relaxed">
+                                    <div>• <b>Thunderous Bloom (Khiên Ty):</b> Đổi từ +15% HP DMG thành <b>+10 Xuyên Phá Ngoại Công &amp; +10 Xuyên Phá Khiên Ty</b> (Tầng 4 lên +20 mỗi loại; Tầng 6 hồi tầng khi đánh <code>[Qi Anomaly]</code>).</div>
+                                    <div>• <b>Inkwell Fan [Moonlit Startle]:</b> Đổi +30% Crit Rate thành <b>+15% Crit DMG</b> + <code>[Empty Peak]</code> (giảm overcap Crit Rate khi build đồ).</div>
+                                    <div>• <b>Jadeware + Mountain&apos;s Might:</b> Đồng bộ thời gian hiệu lực <b>12 giây</b> (100% uptime).</div>
+                                </div>
+                            </details>
+                        </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             {(['slot1', 'slot2', 'slot3', 'slot4'] as const).map((sKey, idx) => (
