@@ -723,26 +723,45 @@ export default function AdminTab({
                                     <label className="block text-[11px] font-bold text-zinc-400 uppercase">
                                         2. Số lượng Xu
                                     </label>
-                                    <input
-                                        type="number"
-                                        min={1}
-                                        step={1}
-                                        value={xuAmount}
-                                        onChange={(e) => setXuAmount(e.target.value)}
-                                        className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm font-mono font-black text-emerald-300 focus:outline-none focus:border-emerald-500/60"
-                                        required
-                                    />
-                                    <div className="flex flex-wrap gap-1.5">
-                                        {[5, 10, 20, 50, 100].map((preset) => (
-                                            <button
-                                                key={preset}
-                                                type="button"
-                                                onClick={() => setXuAmount(String(preset))}
-                                                className="px-2.5 py-1 rounded-lg bg-zinc-950 hover:bg-emerald-500/15 border border-zinc-800 hover:border-emerald-500/40 text-[11px] font-mono font-bold text-zinc-300 cursor-pointer transition-colors"
-                                            >
-                                                {preset}
-                                            </button>
-                                        ))}
+                                    <div className="flex items-center gap-2">
+                                        <input
+                                            type="number"
+                                            min={1}
+                                            step={1}
+                                            value={xuAmount}
+                                            onChange={(e) => setXuAmount(e.target.value)}
+                                            className="min-w-0 flex-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm font-mono font-black text-emerald-300 focus:outline-none focus:border-emerald-500/60"
+                                            required
+                                        />
+                                        <button
+                                            type="button"
+                                            disabled={!selectedCandidate || selectedCandidate.point <= 0}
+                                            onClick={() => {
+                                                if (selectedCandidate && selectedCandidate.point > 0) {
+                                                    setXuAmount(String(selectedCandidate.point));
+                                                }
+                                            }}
+                                            title={
+                                                selectedCandidate
+                                                    ? `Điền toàn bộ ${selectedCandidate.point.toLocaleString('vi-VN')} Xu đang có của ${selectedCandidate.name}`
+                                                    : 'Chọn đại hiệp trước để lấy số Xu tối đa đang có'
+                                            }
+                                            className="shrink-0 px-3 py-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 disabled:bg-zinc-900 disabled:text-zinc-600 disabled:border-zinc-800 border border-amber-500/40 text-xs font-black text-amber-300 cursor-pointer disabled:cursor-not-allowed transition-colors"
+                                        >
+                                            Max
+                                        </button>
+                                    </div>
+                                    <div className="text-[11px] text-zinc-500 font-mono">
+                                        {selectedCandidate ? (
+                                            <>
+                                                Đang có:{' '}
+                                                <b className="text-amber-300">
+                                                    {selectedCandidate.point.toLocaleString('vi-VN')} Xu
+                                                </b>
+                                            </>
+                                        ) : (
+                                            <span>Chọn đại hiệp để lấy Max Xu đang có</span>
+                                        )}
                                     </div>
                                 </div>
 

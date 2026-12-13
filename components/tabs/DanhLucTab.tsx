@@ -221,13 +221,19 @@ export default function DanhLucTab({
         }
     };
 
-    // 3. Lọc & sắp xếp cho Tab Con 2 (Bảng Vàng Công Trạng)
+    // 3. Lọc & sắp xếp cho Tab Con 2 (Bảng Vàng Công Trạng — chỉ hiện người còn Xu > 0)
+    const activePointCount = useMemo(
+        () => pointAnalytics.rawPointList.filter((u) => (Number(u.point) || 0) > 0).length,
+        [pointAnalytics]
+    );
+
     const sortedMeritList = useMemo(() => {
         const q = meritSearch.toLowerCase().trim();
         const { rawPointList, rankMap } = pointAnalytics;
 
         return rawPointList
             .filter((user) => {
+                if ((Number(user.point) || 0) <= 0) return false;
                 if (!q) return true;
                 return (
                     user.name.toLowerCase().includes(q) ||
@@ -256,7 +262,7 @@ export default function DanhLucTab({
         setMeritSort({ key, direction });
     };
 
-    const { highlights, topRichest, rankMap, rawPointList } = pointAnalytics;
+    const { highlights, topRichest, rankMap } = pointAnalytics;
 
     return (
         <section className="space-y-6 animate-in fade-in duration-300 pb-16">
@@ -781,7 +787,7 @@ export default function DanhLucTab({
                         </div>
 
                         <div className="text-xs text-zinc-500 font-mono">
-                            Hiển thị <b className="text-zinc-300">{sortedMeritList.length}</b> / {rawPointList.length} Đại Hiệp
+                            Hiển thị <b className="text-zinc-300">{sortedMeritList.length}</b> / {activePointCount} Đại Hiệp có Xu
                         </div>
                     </div>
 
