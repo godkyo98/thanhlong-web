@@ -73,6 +73,7 @@ const TAB_LINK_LABELS: Partial<Record<WebTabKey, string>> = {
     sattuong: '👹 Xem Sát Tướng Đài',
     pvp: '🏆 Xem Sơ Đồ PvP',
     talent: '👹 Mở Thiên Phú Boss',
+    giftcode: '🎁 Mở Tàng Bảo Các',
     tuvi: '🏆 Mở Tháp Phong Thần',
     builds: '⚔️ Mở Thần Khí Các',
 };
@@ -447,6 +448,7 @@ export default function ThongBaoTab({
                                 <option value="sattuong">👹 Trỏ tới Sát Tướng</option>
                                 <option value="pvp">🏆 Trỏ tới Võ Lâm Tranh Bá</option>
                                 <option value="talent">👹 Trỏ tới Thiên Phú Boss</option>
+                                <option value="giftcode">🎁 Trỏ tới Tàng Bảo Các</option>
                             </select>
 
                             <label className="inline-flex items-center gap-2 text-xs font-bold text-amber-300 cursor-pointer select-none">

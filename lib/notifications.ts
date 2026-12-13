@@ -20,6 +20,7 @@ export type WebTabKey =
     | 'soi_acc'
     | 'admin'
     | 'tuvi'
+    | 'giftcode'
     | 'point'
     | 'builds'
     | 'pvp'

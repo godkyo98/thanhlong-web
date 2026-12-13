@@ -64,63 +64,75 @@ export default function HomeTab({
 
     return (
         <section className="w-full animate-in fade-in zoom-in-95 duration-500 space-y-8">
-            {/* BANNER CHÀO MỪNG VỚI HÌNH NỀN THANH LONG */}
+            {/* BANNER CHÀO MỪNG VỚI HÌNH NỀN THANH LONG (KHÔNG CẮT ĐẦU RỒNG) */}
             <div
-                className="relative w-full rounded-3xl overflow-hidden shadow-2xl border border-cyan-500/30 bg-[#090d16]"
+                className="relative w-full rounded-3xl overflow-hidden shadow-2xl border border-cyan-500/30 bg-[#090d16] min-h-[250px] md:min-h-[320px] flex items-center"
                 style={{
                     boxShadow: "0 0 50px -10px rgba(6, 182, 212, 0.25)"
                 }}
             >
-                {/* Ảnh nền Chính Điện Thanh Long (Tạo tĩnh trong public/banner_chinh_dien.jpg) */}
+                {/* Ảnh nền Mobile (căn từ trên xuống để giữ trọn đầu Rồng) */}
                 <div
                     aria-hidden="true"
-                    className="absolute inset-0 bg-cover bg-right md:bg-center opacity-85 pointer-events-none"
+                    className="md:hidden absolute inset-0 bg-cover bg-top opacity-35 pointer-events-none"
                     style={{ backgroundImage: "url('/banner_chinh_dien.jpg')" }}
                 />
-                {/* Lớp phủ chuyển sắc giữ chữ bên trái sắc nét, mở sáng vùng Rồng bên phải */}
+                {/* Ảnh nền Desktop: Neo đúng tỉ lệ 16:9 theo chiều cao banner ở bên phải nên 100% không bị cắt xén */}
+                <div
+                    aria-hidden="true"
+                    className="hidden md:flex absolute inset-y-0 right-0 justify-end pointer-events-none select-none overflow-hidden"
+                >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                        src="/banner_chinh_dien.jpg"
+                        alt=""
+                        className="h-full w-auto max-w-none object-contain object-right"
+                    />
+                </div>
+                {/* Lớp phủ chuyển sắc mượt từ #090d16 bên trái sang trong suốt bên phải */}
                 <div
                     aria-hidden="true"
                     className="absolute inset-0 pointer-events-none"
                     style={{
-                        background: "linear-gradient(90deg, rgba(9, 13, 22, 0.92) 0%, rgba(9, 13, 22, 0.72) 45%, rgba(8, 47, 73, 0.28) 78%, rgba(9, 13, 22, 0.45) 100%)"
+                        background: "linear-gradient(90deg, #090d16 0%, #090d16 40%, rgba(9, 13, 22, 0.78) 54%, rgba(9, 13, 22, 0.14) 74%, rgba(9, 13, 22, 0.08) 100%)"
                     }}
                 />
                 {/* Ánh sáng trang trí góc phải Banner */}
                 <div
                     className="absolute -top-24 -right-24 w-96 h-96 rounded-full pointer-events-none blur-3xl"
-                    style={{ background: "radial-gradient(circle, rgba(245, 158, 11, 0.18) 0%, transparent 70%)" }}
+                    style={{ background: "radial-gradient(circle, rgba(245, 158, 11, 0.14) 0%, transparent 70%)" }}
                 />
 
-                <div className="relative z-10 p-8 md:p-12 flex flex-col md:flex-row items-center justify-between gap-6">
-                    <div>
-                        <div className="inline-block px-3 py-1 bg-amber-500/15 text-amber-300 border border-amber-500/30 rounded-full text-xs font-bold tracking-widest mb-4">
+                <div className="relative z-10 w-full p-7 md:p-10 lg:p-12">
+                    <div className="max-w-xl">
+                        <div className="inline-block px-3 py-1 bg-amber-500/15 text-amber-300 border border-amber-500/30 rounded-full text-xs font-bold tracking-widest mb-3.5">
                             ⛩️ ĐỆ NHẤT SƠN TRANG
                         </div>
                         <h2 className="text-3xl md:text-5xl font-black leading-snug py-1 text-transparent bg-clip-text bg-gradient-to-r from-amber-200 via-amber-400 to-yellow-500 mb-2 drop-shadow-sm">
                             Hoan nghênh, {userName}!
                         </h2>
-                        <p className="text-slate-300 max-w-xl leading-relaxed text-sm">
+                        <p className="text-slate-300 max-w-lg leading-relaxed text-sm">
                             Chào mừng đại hiệp bước vào Chính Điện của Thanh Long. Hãy chọn một trong các lối đi bên dưới để bắt đầu kiểm tra mật thư bang hội.
                         </p>
-                    </div>
-                    
-                    <div className="hidden md:flex flex-col gap-3 shrink-0">
-                        <div className="bg-slate-950/60 backdrop-blur-md border border-cyan-500/25 p-4 rounded-xl flex items-center gap-4 w-48">
-                            <div className="text-3xl">👥</div>
-                            <div>
-                                <div className="text-[10px] text-cyan-400/80 uppercase font-bold tracking-wider">Quân Số Sơn Trang</div>
-                                <div className="text-xl font-black text-white">{totalMembers}</div>
-                            </div>
-                        </div>
-                        {top1TuVi && (
-                            <div className="bg-slate-950/60 backdrop-blur-md border border-amber-500/30 p-4 rounded-xl flex items-center gap-4 w-48">
-                                <div className="text-3xl">👑</div>
-                                <div className="overflow-hidden">
-                                    <div className="text-[10px] text-amber-400 uppercase font-bold tracking-wider">Top 1 Phong Thần</div>
-                                    <div className="text-sm font-black text-amber-300 truncate w-full">{top1TuVi.name}</div>
+
+                        <div className="mt-5 flex flex-wrap gap-3">
+                            <div className="bg-slate-950/75 backdrop-blur-md border border-cyan-500/25 px-4 py-2.5 rounded-xl flex items-center gap-3">
+                                <span className="text-2xl">👥</span>
+                                <div>
+                                    <div className="text-[10px] text-cyan-400/80 uppercase font-bold tracking-wider">Quân Số Sơn Trang</div>
+                                    <div className="text-lg font-black text-white leading-tight">{totalMembers}</div>
                                 </div>
                             </div>
-                        )}
+                            {top1TuVi && (
+                                <div className="bg-slate-950/75 backdrop-blur-md border border-amber-500/30 px-4 py-2.5 rounded-xl flex items-center gap-3 max-w-[230px]">
+                                    <span className="text-2xl">👑</span>
+                                    <div className="overflow-hidden">
+                                        <div className="text-[10px] text-amber-400 uppercase font-bold tracking-wider">Top 1 Phong Thần</div>
+                                        <div className="text-sm font-black text-amber-300 truncate leading-tight">{top1TuVi.name}</div>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
                     </div>
                 </div>
             </div>
@@ -192,23 +204,18 @@ export default function HomeTab({
                         </div>
                     </div>
 
-                    <a
-                        href="https://codes.yar.gg/"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="group bg-zinc-900/40 border border-zinc-800/80 hover:border-rose-500/30 rounded-2xl p-5 cursor-pointer transition-all duration-300 hover:-translate-y-1 shadow-md hover:shadow-[0_10px_20px_rgba(244,63,94,0.05)] flex flex-col justify-between"
-                    >
+                    <div onClick={() => setActiveTab('giftcode')} className="group bg-zinc-900/40 border border-zinc-800/80 hover:border-rose-500/30 rounded-2xl p-5 cursor-pointer transition-all duration-300 hover:-translate-y-1 shadow-md hover:shadow-[0_10px_20px_rgba(244,63,94,0.05)] flex flex-col justify-between">
                         <div>
                             <div className="flex items-start justify-between mb-3">
                                 <div className="text-3xl group-hover:scale-110 transition-transform origin-left">🎁</div>
-                                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-300 border border-rose-500/20">
-                                    codes.yar.gg ↗
+                                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/25">
+                                    Kho Code Thanh Long
                                 </span>
                             </div>
                             <h4 className="text-base font-bold text-zinc-200 group-hover:text-rose-400 transition-colors">Tàng Bảo Các</h4>
-                            <p className="text-[11px] text-zinc-500 leading-relaxed mt-1.5">Tra cứu &amp; sao chép toàn bộ Redeem Code Where Winds Meet mới nhất tại codes.yar.gg.</p>
+                            <p className="text-[11px] text-zinc-500 leading-relaxed mt-1.5">Tra cứu, chạy nhanh &amp; đánh dấu toàn bộ Giftcode Where Winds Meet mới nhất ngay trong Đại Điện.</p>
                         </div>
-                    </a>
+                    </div>
 
                     
                     <div onClick={() => setActiveTab('sattuong')} className="group bg-zinc-900/40 border border-zinc-800/80 hover:border-rose-500/30 rounded-2xl p-5 cursor-pointer transition-all duration-300 hover:-translate-y-1 shadow-md hover:shadow-[0_10px_20px_rgba(239,68,68,0.05)] flex flex-col justify-between">
