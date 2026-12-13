@@ -504,15 +504,29 @@ export default function GiftcodeTab({ userId }: Props) {
                     {isCopied ? '✓ ĐÃ COPY!' : upper}
                 </button>
 
-                {/* Copy + Used toggle */}
+                {/* Copy + Used toggle (Crisp SVG icons matching yar.gg clarity) */}
                 <div className="flex items-center gap-1.5 shrink-0">
                     <button
                         type="button"
                         onClick={() => handleCopySingle(upper, !isExpiredView)}
                         title="Sao chép mã"
-                        className="w-8 h-8 rounded-lg bg-zinc-950 hover:bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 flex items-center justify-center text-xs cursor-pointer transition-colors"
+                        aria-label={`Sao chép mã ${upper}`}
+                        className={`w-9 h-9 rounded-xl border-[1.5px] flex items-center justify-center cursor-pointer transition-colors ${
+                            isCopied
+                                ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
+                                : 'bg-[#122026] hover:bg-teal-500/20 border-teal-400/75 text-teal-300'
+                        }`}
                     >
-                        {isCopied ? '✓' : '❐'}
+                        {isCopied ? (
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="w-[18px] h-[18px]" aria-hidden="true">
+                                <path d="M5 13l4 4L19 7" />
+                            </svg>
+                        ) : (
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-[18px] h-[18px]" aria-hidden="true">
+                                <rect x="9" y="9" width="11" height="11" rx="2.5" />
+                                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                            </svg>
+                        )}
                     </button>
 
                     {!isExpiredView && (
@@ -520,13 +534,23 @@ export default function GiftcodeTab({ userId }: Props) {
                             type="button"
                             onClick={() => handleToggleUsed(upper)}
                             title={isUsed ? 'Bỏ đánh dấu Đã dùng' : 'Đánh dấu Đã dùng'}
-                            className={`w-8 h-8 rounded-lg border flex items-center justify-center text-xs cursor-pointer transition-colors ${
+                            aria-label={isUsed ? `Bỏ đánh dấu đã dùng ${upper}` : `Đánh dấu đã dùng ${upper}`}
+                            className={`w-9 h-9 rounded-xl border-[1.5px] flex items-center justify-center cursor-pointer transition-colors ${
                                 isUsed
-                                    ? 'bg-indigo-500/25 border-indigo-400 text-indigo-200'
-                                    : 'bg-zinc-950 border-indigo-500/40 text-indigo-300/80 hover:border-indigo-400'
+                                    ? 'bg-violet-500/25 border-violet-400 text-violet-200'
+                                    : 'bg-[#171625] hover:bg-violet-500/15 border-violet-400/75 text-violet-300'
                             }`}
                         >
-                            {isUsed ? '☑' : '☐'}
+                            {isUsed ? (
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" className="w-[18px] h-[18px]" aria-hidden="true">
+                                    <rect x="4" y="4" width="16" height="16" rx="4" fill="currentColor" fillOpacity="0.2" strokeWidth="2.2" />
+                                    <path d="M8.5 12.3l2.4 2.5 4.8-5.3" strokeWidth="2.4" />
+                                </svg>
+                            ) : (
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="w-[18px] h-[18px]" aria-hidden="true">
+                                    <rect x="5" y="5" width="14" height="14" rx="3.5" />
+                                </svg>
+                            )}
                         </button>
                     )}
                 </div>
