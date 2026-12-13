@@ -24,11 +24,12 @@ interface CodesApiResponse {
 interface StoredState {
     usedCodes: string[];
     hiddenExpiredCodes: string[];
+    lastSeenUpdatedAt: string | null;
     knownCodes: string[];
     lastVisitAt: number;
 }
 
-type FilterMode = 'unused' | 'new' | 'all' | 'used' | 'expired';
+type FilterMode = 'all' | 'unused' | 'used' | 'expired';
 
 interface Props {
     userId?: string;
@@ -37,22 +38,25 @@ interface Props {
 const DEFAULT_STATE: StoredState = {
     usedCodes: [],
     hiddenExpiredCodes: [],
+    lastSeenUpdatedAt: null,
     knownCodes: [],
     lastVisitAt: 0,
 };
 
-function formatDateVi(iso?: string | null): string {
-    if (!iso) return '—';
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+const RECENT_NEW_WINDOW_MS = 72 * HOUR_MS; // fallback cho lần ghé đầu: mã thêm trong 3 ngày gần nhất
+
+function formatShortDayMonthVi(iso?: string | null): string {
+    if (!iso) return '';
     const d = new Date(iso);
-    if (isNaN(d.getTime())) return '—';
-    return d.toLocaleDateString('vi-VN', {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-    });
+    if (isNaN(d.getTime())) return '';
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    return `${dd}-${mm}`;
 }
 
-function formatDateTimeVi(iso?: string | null): string {
+function formatFullDateTimeVi(iso?: string | null): string {
     if (!iso) return 'Chưa rõ';
     const d = new Date(iso);
     if (isNaN(d.getTime())) return 'Chưa rõ';
@@ -63,6 +67,26 @@ function formatDateTimeVi(iso?: string | null): string {
         month: '2-digit',
         year: 'numeric',
     });
+}
+
+function getExpiryCountdown(expiresAt?: string | null, now = Date.now()) {
+    if (!expiresAt) return null;
+    const ms = Date.parse(expiresAt);
+    if (isNaN(ms)) return null;
+    const remaining = ms - now;
+    if (remaining <= 0) return { label: 'Hết hạn', level: 'urgent' as const, fullDate: formatFullDateTimeVi(expiresAt) };
+
+    let label = '';
+    if (remaining <= HOUR_MS) {
+        label = `${Math.max(1, Math.ceil(remaining / 60000))} phút`;
+    } else if (remaining <= DAY_MS) {
+        label = `${Math.ceil(remaining / HOUR_MS)} giờ`;
+    } else {
+        label = `${Math.ceil(remaining / DAY_MS)} ngày`;
+    }
+    const level: 'urgent' | 'soon' | 'later' =
+        remaining <= DAY_MS ? 'urgent' : remaining <= 3 * DAY_MS ? 'soon' : 'later';
+    return { label, level, fullDate: formatFullDateTimeVi(expiresAt) };
 }
 
 function parsePastedCodes(text: string): string[] {
@@ -87,16 +111,19 @@ export default function GiftcodeTab({ userId }: Props) {
     const [usedSet, setUsedSet] = useState<Set<string>>(new Set());
     const [hiddenExpiredSet, setHiddenExpiredSet] = useState<Set<string>>(new Set());
     const [newSinceVisitSet, setNewSinceVisitSet] = useState<Set<string>>(new Set());
+    const [hasBaselineVisit, setHasBaselineVisit] = useState<boolean>(false);
 
-    const [filter, setFilter] = useState<FilterMode>('unused');
+    const [filter, setFilter] = useState<FilterMode>('all');
     const [search, setSearch] = useState<string>('');
     const [carouselIdx, setCarouselIdx] = useState<number>(0);
+    const [lastQuickCopiedCode, setLastQuickCopiedCode] = useState<string | null>(null);
     const [copiedCode, setCopiedCode] = useState<string | null>(null);
     const [cooldownSec, setCooldownSec] = useState<number>(0);
+    const [nowMs, setNowMs] = useState<number>(0);
     const [showCompare, setShowCompare] = useState<boolean>(false);
     const [compareText, setCompareText] = useState<string>('');
     const [showGuide, setShowGuide] = useState<boolean>(false);
-    const [expiredLimit, setExpiredLimit] = useState<number>(40);
+    const [expiredLimit, setExpiredLimit] = useState<number>(60);
     const [toast, setToast] = useState<string | null>(null);
 
     const showToast = useCallback((msg: string) => {
@@ -107,7 +134,7 @@ export default function GiftcodeTab({ userId }: Props) {
     }, []);
 
     const saveLocalState = useCallback(
-        (nextUsed: Set<string>, nextHidden: Set<string>, knownCodes?: string[]) => {
+        (nextUsed: Set<string>, nextHidden: Set<string>, opts?: { knownCodes?: string[]; lastSeenUpdatedAt?: string | null }) => {
             if (typeof window === 'undefined') return;
             try {
                 const raw = window.localStorage.getItem(storageKey);
@@ -115,7 +142,8 @@ export default function GiftcodeTab({ userId }: Props) {
                 const payload: StoredState = {
                     usedCodes: Array.from(nextUsed),
                     hiddenExpiredCodes: Array.from(nextHidden),
-                    knownCodes: knownCodes ?? prev.knownCodes ?? [],
+                    lastSeenUpdatedAt: opts?.lastSeenUpdatedAt !== undefined ? opts.lastSeenUpdatedAt : (prev.lastSeenUpdatedAt ?? null),
+                    knownCodes: opts?.knownCodes ?? prev.knownCodes ?? [],
                     lastVisitAt: Date.now(),
                 };
                 window.localStorage.setItem(storageKey, JSON.stringify(payload));
@@ -154,8 +182,16 @@ export default function GiftcodeTab({ userId }: Props) {
                 if (!res.ok || !data.ok) {
                     throw new Error(data.error || 'Không thể tải danh sách Giftcode.');
                 }
-                const active = Array.isArray(data.active) ? data.active : [];
-                const expired = Array.isArray(data.expired) ? data.expired : [];
+
+                const active: YarCodeEntry[] = (Array.isArray(data.active) ? data.active : [])
+                    .slice()
+                    .sort((a, b) => (Date.parse(b.addedAt || '') || 0) - (Date.parse(a.addedAt || '') || 0));
+                const expired: YarCodeEntry[] = (Array.isArray(data.expired) ? data.expired : [])
+                    .slice()
+                    .sort((a, b) => (Date.parse(b.expiredAt || b.addedAt || '') || 0) - (Date.parse(a.expiredAt || a.addedAt || '') || 0));
+
+                const currentNow = Date.now();
+                setNowMs(currentNow);
                 setActiveList(active);
                 setExpiredList(expired);
                 setUpdatedAt(data.updatedAt || data.fetchedAt || null);
@@ -163,24 +199,38 @@ export default function GiftcodeTab({ userId }: Props) {
                 if (typeof window !== 'undefined') {
                     try {
                         const prevKnown = new Set((prevStored.knownCodes || []).map((c) => c.toUpperCase()));
-                        if (prevKnown.size > 0) {
+                        const hadPrev = prevKnown.size > 0;
+                        setHasBaselineVisit(hadPrev);
+
+                        if (hadPrev) {
                             const newlyAdded = new Set(
-                                active
-                                    .map((e) => e.code.toUpperCase())
-                                    .filter((code) => !prevKnown.has(code))
+                                active.map((e) => e.code.toUpperCase()).filter((c) => !prevKnown.has(c))
                             );
                             setNewSinceVisitSet(newlyAdded);
                         } else {
-                            setNewSinceVisitSet(new Set());
+                            // Lần đầu ghé: gom các mã mới được thêm trong 72h gần nhất làm nhóm "Mã mới"
+                            const recent = new Set(
+                                active
+                                    .filter((e) => {
+                                        const t = Date.parse(e.addedAt || '');
+                                        return !isNaN(t) && currentNow - t <= RECENT_NEW_WINDOW_MS;
+                                    })
+                                    .map((e) => e.code.toUpperCase())
+                            );
+                            setNewSinceVisitSet(recent);
                         }
-                        const mergedKnown = Array.from(new Set([...prevKnown, ...active.map((e) => e.code.toUpperCase())]));
+
+                        const mergedKnown = Array.from(
+                            new Set([...prevKnown, ...active.map((e) => e.code.toUpperCase())])
+                        );
                         window.localStorage.setItem(
                             storageKey,
                             JSON.stringify({
                                 usedCodes: prevStored.usedCodes || [],
                                 hiddenExpiredCodes: prevStored.hiddenExpiredCodes || [],
+                                lastSeenUpdatedAt: data.updatedAt || prevStored.lastSeenUpdatedAt || null,
                                 knownCodes: mergedKnown,
-                                lastVisitAt: Date.now(),
+                                lastVisitAt: currentNow,
                             })
                         );
                     } catch {
@@ -204,6 +254,12 @@ export default function GiftcodeTab({ userId }: Props) {
         return () => window.clearTimeout(timer);
     }, [fetchCodes]);
 
+    // Update clock every 60s so day/hour countdown stays accurate
+    useEffect(() => {
+        const id = window.setInterval(() => setNowMs(Date.now()), 60000);
+        return () => window.clearInterval(id);
+    }, []);
+
     // 3-second WWM game cooldown timer
     useEffect(() => {
         if (cooldownSec <= 0) return;
@@ -220,11 +276,6 @@ export default function GiftcodeTab({ userId }: Props) {
         [activeList, usedSet, hiddenExpiredSet]
     );
 
-    const newActiveCodes = useMemo(
-        () => activeList.filter((entry) => newSinceVisitSet.has(entry.code.toUpperCase())),
-        [activeList, newSinceVisitSet]
-    );
-
     const usedActiveCodes = useMemo(
         () => activeList.filter((entry) => usedSet.has(entry.code.toUpperCase())),
         [activeList, usedSet]
@@ -232,6 +283,7 @@ export default function GiftcodeTab({ userId }: Props) {
 
     const safeCarouselIdx = unusedActiveCodes.length > 0 ? carouselIdx % unusedActiveCodes.length : 0;
     const currentQuickEntry = unusedActiveCodes[safeCarouselIdx] || null;
+    const currentQuickCodeUpper = currentQuickEntry?.code.toUpperCase() || null;
 
     const copyText = useCallback(async (text: string) => {
         try {
@@ -255,6 +307,7 @@ export default function GiftcodeTab({ userId }: Props) {
             const nextUsed = new Set(usedSet);
             nextUsed.add(upper);
             setUsedSet(nextUsed);
+            setLastQuickCopiedCode(upper);
             saveLocalState(nextUsed, hiddenExpiredSet);
         }
     };
@@ -265,11 +318,23 @@ export default function GiftcodeTab({ userId }: Props) {
         await copyText(upper);
         setCopiedCode(upper);
         setCooldownSec(3);
+        setLastQuickCopiedCode(upper);
         const nextUsed = new Set(usedSet);
         nextUsed.add(upper);
         setUsedSet(nextUsed);
         saveLocalState(nextUsed, hiddenExpiredSet);
-        showToast(`Đã copy "${upper}" & đánh dấu Đã Nhập! (Chờ 3s trước khi dán tiếp trong game)`);
+        showToast(`Đã sao chép "${upper}" và chuyển sang mã tiếp theo!`);
+    };
+
+    const handleReportPrevExpired = () => {
+        const target = lastQuickCopiedCode || currentQuickCodeUpper;
+        if (!target) return;
+        const nextHidden = new Set(hiddenExpiredSet);
+        nextHidden.add(target);
+        setHiddenExpiredSet(nextHidden);
+        saveLocalState(usedSet, nextHidden);
+        if (lastQuickCopiedCode === target) setLastQuickCopiedCode(null);
+        showToast(`Đã đánh dấu ẩn tạm mã "${target}" (hết hạn).`);
     };
 
     const handleToggleUsed = (code: string) => {
@@ -281,67 +346,84 @@ export default function GiftcodeTab({ userId }: Props) {
         saveLocalState(nextUsed, hiddenExpiredSet);
     };
 
-    const handleMarkHiddenExpired = (code: string) => {
-        const upper = code.toUpperCase();
-        const nextHidden = new Set(hiddenExpiredSet);
-        nextHidden.add(upper);
-        setHiddenExpiredSet(nextHidden);
-        saveLocalState(usedSet, nextHidden);
-        showToast(`Đã ẩn tạm "${upper}" khỏi hàng đợi chạy nhanh.`);
-    };
-
     const handleCopyAllUnused = async () => {
         if (unusedActiveCodes.length === 0) {
             showToast('Không còn mã nào chưa nhập!');
             return;
         }
         const ok = await copyText(unusedActiveCodes.map((e) => e.code.toUpperCase()).join('\n'));
-        if (ok) showToast(`Đã copy ${unusedActiveCodes.length} mã chưa nhập!`);
+        if (ok) showToast(`Đã copy ${unusedActiveCodes.length} mã chưa dùng!`);
     };
 
     const handleMarkAllUsed = () => {
         if (unusedActiveCodes.length === 0) return;
-        if (!window.confirm(`Đánh dấu toàn bộ ${unusedActiveCodes.length} mã đang hoạt động là Đã Nhập?`)) return;
+        if (!window.confirm(`Đánh dấu toàn bộ ${unusedActiveCodes.length} mã chưa nhập là Đã dùng?`)) return;
         const nextUsed = new Set(usedSet);
         activeList.forEach((e) => nextUsed.add(e.code.toUpperCase()));
         setUsedSet(nextUsed);
         saveLocalState(nextUsed, hiddenExpiredSet);
-        showToast('Đã đánh dấu toàn bộ mã hiện tại là Đã Nhập.');
+        showToast('Đã đánh dấu toàn bộ mã hiện tại là Đã dùng.');
     };
 
     const handleResetStatuses = () => {
-        if (!window.confirm('Xóa toàn bộ trạng thái Đã Nhập / Ẩn Tạm trên trình duyệt này?')) return;
+        if (!window.confirm('Xóa toàn bộ trạng thái Đã dùng / Ẩn tạm trên thiết bị này?')) return;
         const empty = new Set<string>();
         setUsedSet(empty);
         setHiddenExpiredSet(empty);
         setCarouselIdx(0);
+        setLastQuickCopiedCode(null);
         saveLocalState(empty, empty);
         showToast('Đã đặt lại toàn bộ trạng thái Giftcode.');
     };
 
-    const filteredEntries = useMemo(() => {
-        let base: YarCodeEntry[] = [];
-        if (filter === 'unused') base = unusedActiveCodes;
-        else if (filter === 'new') base = newActiveCodes;
-        else if (filter === 'used') base = usedActiveCodes;
-        else if (filter === 'expired') base = expiredList;
-        else base = activeList;
-
+    const { newGroupEntries, regularGroupEntries, expiredFiltered } = useMemo(() => {
         const q = search.trim().toLowerCase();
-        if (!q) return base;
-        return base.filter((entry) => {
+        const matchesQuery = (entry: YarCodeEntry) => {
+            if (!q) return true;
             const c = entry.code.toLowerCase();
             const tags = (entry.tags || []).join(' ').toLowerCase();
             return c.includes(q) || tags.includes(q);
-        });
-    }, [filter, unusedActiveCodes, newActiveCodes, usedActiveCodes, expiredList, activeList, search]);
+        };
 
-    const visibleEntries = useMemo(
-        () => (filter === 'expired' ? filteredEntries.slice(0, expiredLimit) : filteredEntries),
-        [filter, filteredEntries, expiredLimit]
+        if (filter === 'expired') {
+            return {
+                newGroupEntries: [] as YarCodeEntry[],
+                regularGroupEntries: [] as YarCodeEntry[],
+                expiredFiltered: expiredList.filter(matchesQuery),
+            };
+        }
+
+        let base = activeList.filter((e) => !hiddenExpiredSet.has(e.code.toUpperCase()));
+        if (filter === 'unused') base = base.filter((e) => !usedSet.has(e.code.toUpperCase()));
+        else if (filter === 'used') base = base.filter((e) => usedSet.has(e.code.toUpperCase()));
+
+        base = base.filter(matchesQuery);
+
+        const isNewSectionVisible = filter === 'all' || filter === 'unused';
+        const newEntries: YarCodeEntry[] = [];
+        const regularEntries: YarCodeEntry[] = [];
+
+        base.forEach((entry) => {
+            const upper = entry.code.toUpperCase();
+            if (isNewSectionVisible && !usedSet.has(upper) && newSinceVisitSet.has(upper)) {
+                newEntries.push(entry);
+            } else {
+                regularEntries.push(entry);
+            }
+        });
+
+        return {
+            newGroupEntries: newEntries,
+            regularGroupEntries: regularEntries,
+            expiredFiltered: [] as YarCodeEntry[],
+        };
+    }, [filter, search, activeList, expiredList, usedSet, hiddenExpiredSet, newSinceVisitSet]);
+
+    const visibleExpiredEntries = useMemo(
+        () => expiredFiltered.slice(0, expiredLimit),
+        [expiredFiltered, expiredLimit]
     );
 
-    // Compare pasted list against current active & expired codes
     const compareResult = useMemo(() => {
         const pasted = parsePastedCodes(compareText);
         if (pasted.length === 0) return null;
@@ -365,119 +447,220 @@ export default function GiftcodeTab({ userId }: Props) {
         compareResult.matchedActive.forEach((c) => nextUsed.add(c));
         setUsedSet(nextUsed);
         saveLocalState(nextUsed, hiddenExpiredSet);
-        showToast(`Đã đánh dấu ${compareResult.matchedActive.length} mã trùng khớp là Đã Nhập!`);
+        showToast(`Đã đánh dấu ${compareResult.matchedActive.length} mã trùng khớp là Đã dùng!`);
     };
 
     const totalActive = activeList.length;
     const totalUsed = usedActiveCodes.length;
     const progressPct = totalActive > 0 ? Math.round((totalUsed / totalActive) * 100) : 0;
 
+    const renderCompactCard = (entry: YarCodeEntry, options?: { isExpiredView?: boolean; isNewHighlight?: boolean }) => {
+        const upper = entry.code.toUpperCase();
+        const isExpiredView = Boolean(options?.isExpiredView);
+        const isUsed = usedSet.has(upper);
+        const isCopied = copiedCode === upper;
+        const isCurrentHero = !isExpiredView && currentQuickCodeUpper === upper;
+        const countdown = !isExpiredView ? getExpiryCountdown(entry.expiresAt, nowMs) : null;
+        const dateChip = isExpiredView
+            ? formatShortDayMonthVi(entry.expiredAt || entry.addedAt)
+            : formatShortDayMonthVi(entry.addedAt);
+        const addedTooltip = formatFullDateTimeVi(entry.addedAt);
+
+        return (
+            <div
+                key={`${filter}_${options?.isNewHighlight ? 'new' : 'reg'}_${upper}`}
+                className={`relative flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 transition-all ${
+                    isExpiredView
+                        ? 'bg-zinc-950/70 border-zinc-800/80 opacity-75'
+                        : isCurrentHero
+                            ? 'bg-emerald-950/25 border-emerald-500/50 shadow-[0_0_12px_rgba(16,185,129,0.12)]'
+                            : isUsed
+                                ? 'bg-zinc-900/40 border-zinc-800/70 opacity-65'
+                                : options?.isNewHighlight
+                                    ? 'bg-zinc-900/85 border-cyan-500/30 hover:border-cyan-400/55'
+                                    : 'bg-zinc-900/80 border-zinc-800 hover:border-amber-500/40'
+                }`}
+            >
+                {isCurrentHero && (
+                    <span
+                        aria-hidden="true"
+                        className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r bg-emerald-400"
+                    />
+                )}
+
+                {/* Code pill */}
+                <button
+                    type="button"
+                    onClick={() => handleCopySingle(upper, !isExpiredView)}
+                    title={isExpiredView ? 'Bấm để copy mã' : 'Bấm để sao chép & đánh dấu Đã dùng'}
+                    className={`min-w-0 flex-1 text-left px-2.5 py-1.5 rounded-lg bg-zinc-950/90 border border-zinc-800/90 font-mono text-xs sm:text-[13px] font-black tracking-wider truncate cursor-pointer transition-colors ${
+                        isCopied
+                            ? 'text-emerald-300 border-emerald-500/50'
+                            : isUsed && !isExpiredView
+                                ? 'line-through text-zinc-500'
+                                : 'text-zinc-100 hover:text-amber-300'
+                    }`}
+                >
+                    {isCopied ? '✓ ĐÃ COPY!' : upper}
+                </button>
+
+                {/* Copy + Used toggle */}
+                <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                        type="button"
+                        onClick={() => handleCopySingle(upper, !isExpiredView)}
+                        title="Sao chép mã"
+                        className="w-8 h-8 rounded-lg bg-zinc-950 hover:bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 flex items-center justify-center text-xs cursor-pointer transition-colors"
+                    >
+                        {isCopied ? '✓' : '❐'}
+                    </button>
+
+                    {!isExpiredView && (
+                        <button
+                            type="button"
+                            onClick={() => handleToggleUsed(upper)}
+                            title={isUsed ? 'Bỏ đánh dấu Đã dùng' : 'Đánh dấu Đã dùng'}
+                            className={`w-8 h-8 rounded-lg border flex items-center justify-center text-xs cursor-pointer transition-colors ${
+                                isUsed
+                                    ? 'bg-indigo-500/25 border-indigo-400 text-indigo-200'
+                                    : 'bg-zinc-950 border-indigo-500/40 text-indigo-300/80 hover:border-indigo-400'
+                            }`}
+                        >
+                            {isUsed ? '☑' : '☐'}
+                        </button>
+                    )}
+                </div>
+
+                {/* Time badges: Countdown (expiresAt) + DD-MM (addedAt) */}
+                <div className="flex items-center gap-1 shrink-0 text-[11px] font-bold">
+                    {countdown && (
+                        <span
+                            title={`Hết hạn sau ${countdown.label} (${countdown.fullDate})`}
+                            className={`px-2 py-1 rounded-lg border whitespace-nowrap ${
+                                countdown.level === 'urgent'
+                                    ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                                    : countdown.level === 'soon'
+                                        ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                                        : 'bg-zinc-950 border-zinc-700/80 text-zinc-300'
+                            }`}
+                        >
+                            {countdown.label}
+                        </span>
+                    )}
+                    {dateChip && (
+                        <span
+                            title={
+                                isExpiredView
+                                    ? `Thêm ngày ${addedTooltip} • Đánh dấu hết hạn: ${formatFullDateTimeVi(entry.expiredAt)}`
+                                    : `Thêm lên hệ thống lúc: ${addedTooltip}`
+                            }
+                            className={`px-2 py-1 rounded-lg border font-mono whitespace-nowrap ${
+                                isExpiredView
+                                    ? 'bg-rose-950/30 border-rose-500/25 text-rose-300/90'
+                                    : 'bg-zinc-950 border-zinc-800 text-zinc-400'
+                            }`}
+                        >
+                            {dateChip}
+                        </span>
+                    )}
+                </div>
+            </div>
+        );
+    };
+
     return (
-        <section className="space-y-6 animate-in fade-in duration-300 pb-12">
-            {/* HEADER */}
-            <div className="rounded-3xl bg-[#090d16] border border-amber-500/30 p-5 sm:p-6 shadow-2xl space-y-4">
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                    <div>
-                        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-black uppercase tracking-widest mb-2">
-                            <span>🎁 TÀNG BẢO CÁC · PHIÊN BẢN THANH LONG</span>
-                        </div>
-                        <h2 className="text-2xl sm:text-3xl font-black text-transparent bg-clip-text bg-gradient-to-r from-amber-200 via-amber-400 to-rose-400">
-                            Kho Giftcode Where Winds Meet
+        <section className="space-y-4 animate-in fade-in duration-300 pb-12">
+            {/* TOP PROGRESS BAR + COMPACT TOOLBAR */}
+            <div className="rounded-2xl bg-[#0b1019] border border-zinc-800/90 px-4 py-3.5 shadow-xl space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                        <span className="text-lg">🎁</span>
+                        <h2 className="text-base sm:text-lg font-black text-amber-300">
+                            Tàng Bảo Các · Thanh Long
                         </h2>
-                        <p className="text-xs text-zinc-400 mt-1">
-                            Đồng bộ trực tiếp từ cộng đồng <span className="text-amber-300 font-semibold">codes.yar.gg</span> · Lọc, chạy nhanh từng mã (kèm bộ đếm cooldown 3s), đối chiếu và lưu tiến độ cá nhân ngay trên thiết bị.
-                        </p>
+                        <span className="hidden sm:inline-block text-[11px] text-zinc-500">
+                            (Cập nhật {formatFullDateTimeVi(updatedAt)})
+                        </span>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                         <button
                             type="button"
                             onClick={() => fetchCodes(true)}
                             disabled={refreshing}
-                            className="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-bold text-zinc-200 cursor-pointer transition-all disabled:opacity-50"
+                            className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 font-bold cursor-pointer disabled:opacity-50"
                         >
-                            {refreshing ? '⏳ Đang tải...' : '🔄 Làm Mới Mã'}
+                            {refreshing ? '⏳ Đang tải...' : '🔄 Làm Mới'}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={handleCopyAllUnused}
+                            className="px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 font-bold cursor-pointer"
+                        >
+                            📋 Copy chưa dùng ({unusedActiveCodes.length})
                         </button>
                         <button
                             type="button"
                             onClick={() => setShowCompare((v) => !v)}
-                            className={`px-3.5 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-all ${
+                            className={`px-2.5 py-1.5 rounded-lg border font-bold cursor-pointer ${
                                 showCompare
                                     ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200'
                                     : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700 text-zinc-200'
                             }`}
                         >
-                            ⚖️ Đối Chiếu List
+                            ⚖️ Đối chiếu
                         </button>
                         <button
                             type="button"
                             onClick={() => setShowGuide((v) => !v)}
-                            className={`px-3.5 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-all ${
+                            className={`px-2.5 py-1.5 rounded-lg border font-bold cursor-pointer ${
                                 showGuide
                                     ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
                                     : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700 text-zinc-200'
                             }`}
                         >
-                            📖 Cách Nhập & Lỗi Game
-                        </button>
-                    </div>
-                </div>
-
-                {/* PROGRESS & META BAR */}
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pt-2 border-t border-zinc-800/80 items-center">
-                    <div className="md:col-span-6 space-y-1.5">
-                        <div className="flex items-center justify-between text-xs">
-                            <span className="font-bold text-zinc-300">
-                                Tiến độ nhập mã: <span className="text-emerald-400 font-black">{totalUsed}/{totalActive}</span> đã dùng
-                                <span className="text-amber-300 font-bold ml-2">({unusedActiveCodes.length} mã còn lại)</span>
-                            </span>
-                            <span className="text-[11px] font-mono text-zinc-400">{progressPct}%</span>
-                        </div>
-                        <div className="w-full h-2 rounded-full bg-zinc-900 border border-zinc-800 overflow-hidden">
-                            <div
-                                className="h-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all duration-300"
-                                style={{ width: `${progressPct}%` }}
-                            />
-                        </div>
-                    </div>
-
-                    <div className="md:col-span-6 flex flex-wrap items-center justify-start md:justify-end gap-2 text-[11px]">
-                        <span className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400">
-                            Cập nhật: <b className="text-zinc-200">{formatDateTimeVi(updatedAt)}</b>
-                        </span>
-                        <button
-                            type="button"
-                            onClick={handleCopyAllUnused}
-                            className="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 font-bold cursor-pointer"
-                        >
-                            📋 Copy {unusedActiveCodes.length} mã chưa dùng
+                            📖 Cách nhập & Lỗi
                         </button>
                         <button
                             type="button"
                             onClick={handleMarkAllUsed}
-                            className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 font-bold cursor-pointer"
+                            className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 font-bold cursor-pointer"
                         >
-                            ✅ Đã dùng hết
+                            ✓ Dùng hết
                         </button>
                         <button
                             type="button"
                             onClick={handleResetStatuses}
-                            className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-rose-950/50 border border-zinc-700 hover:border-rose-500/40 text-zinc-400 hover:text-rose-300 font-bold cursor-pointer"
+                            className="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-rose-950/50 border border-zinc-700 hover:border-rose-500/40 text-zinc-400 hover:text-rose-300 font-bold cursor-pointer"
                         >
                             ↺ Reset
                         </button>
                     </div>
                 </div>
+
+                {/* Progress row mirroring codes.yar.gg */}
+                <div className="flex items-center gap-3 text-xs">
+                    <span className="font-bold text-zinc-200 shrink-0">
+                        Đã dùng <span className="text-cyan-300 font-black">{totalUsed}/{totalActive}</span>
+                    </span>
+                    <div className="flex-1 h-1.5 rounded-full bg-zinc-900 border border-zinc-800 overflow-hidden">
+                        <div
+                            className="h-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-300"
+                            style={{ width: `${progressPct}%` }}
+                        />
+                    </div>
+                    <span className="font-bold text-zinc-300 shrink-0">Còn {unusedActiveCodes.length}</span>
+                </div>
             </div>
 
             {toast && (
-                <div className="rounded-2xl bg-emerald-500/15 border border-emerald-500/40 px-4 py-2.5 text-xs font-bold text-emerald-200">
+                <div className="rounded-xl bg-emerald-500/15 border border-emerald-500/40 px-4 py-2 text-xs font-bold text-emerald-200">
                     ✅ {toast}
                 </div>
             )}
 
             {errorMsg && (
-                <div className="rounded-2xl bg-rose-500/15 border border-rose-500/40 px-4 py-3 text-xs font-bold text-rose-200 flex items-center justify-between gap-3">
+                <div className="rounded-xl bg-rose-500/15 border border-rose-500/40 px-4 py-2.5 text-xs font-bold text-rose-200 flex items-center justify-between gap-3">
                     <span>⚠️ {errorMsg}</span>
                     <button
                         type="button"
@@ -489,89 +672,93 @@ export default function GiftcodeTab({ userId }: Props) {
                 </div>
             )}
 
-            {/* QUICK REDEEM CAROUSEL */}
-            <div className="rounded-3xl bg-gradient-to-br from-amber-950/35 via-[#0b101b] to-rose-950/20 border border-amber-500/35 p-5 sm:p-6 shadow-xl">
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                    <div className="space-y-1.5">
-                        <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-amber-300">
-                            <span>⚡ Chạy Nhanh Từng Code</span>
-                            {unusedActiveCodes.length > 0 && (
-                                <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/30 text-[10px] font-mono">
-                                    Mã {safeCarouselIdx + 1} / {unusedActiveCodes.length} chưa nhập
-                                </span>
-                            )}
-                            {cooldownSec > 0 && (
-                                <span className="px-2 py-0.5 rounded-full bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 text-[10px] font-mono animate-pulse">
-                                    ⏳ Cooldown game: {cooldownSec}s
-                                </span>
-                            )}
-                        </div>
-
-                        {loading ? (
-                            <div className="text-sm text-zinc-400 py-2">Đang đồng bộ danh sách code mới nhất...</div>
-                        ) : currentQuickEntry ? (
-                            <div className="flex flex-wrap items-center gap-3 pt-1">
-                                <code className="text-2xl sm:text-3xl font-black tracking-widest font-mono text-white bg-zinc-950/90 border border-amber-500/40 px-4 py-2 rounded-2xl select-all">
-                                    {currentQuickEntry.code}
-                                </code>
-                                <div className="text-[11px] text-zinc-400 space-y-0.5">
-                                    <div>Thêm ngày: <b className="text-zinc-200">{formatDateVi(currentQuickEntry.addedAt)}</b></div>
-                                    {currentQuickEntry.expiresAt && (
-                                        <div>Hết hạn: <b className="text-amber-300">{formatDateVi(currentQuickEntry.expiresAt)}</b></div>
-                                    )}
-                                </div>
-                            </div>
-                        ) : (
-                            <div className="text-sm font-bold text-emerald-300 py-1">
-                                🎉 Tuyệt vời! Bạn đã nhập hết toàn bộ {totalActive} mã đang hoạt động!
-                            </div>
+            {/* BIG HERO CAROUSEL BOX (CLICK ANYWHERE TO COPY & ADVANCE) */}
+            <div className="rounded-2xl bg-[#0e151f] border border-zinc-800 p-4 space-y-3 shadow-lg">
+                <div className="flex items-center justify-between text-xs text-zinc-400">
+                    <span className="font-bold">
+                        {unusedActiveCodes.length > 0 ? `Mã ${safeCarouselIdx + 1}/${unusedActiveCodes.length}` : 'Hoàn tất'}
+                    </span>
+                    <div className="flex items-center gap-2">
+                        {currentQuickEntry?.expiresAt && (
+                            <span className="text-[11px] text-amber-300/90 font-semibold">
+                                Hết hạn sau {getExpiryCountdown(currentQuickEntry.expiresAt, nowMs)?.label} · Thêm {formatShortDayMonthVi(currentQuickEntry.addedAt)}
+                            </span>
+                        )}
+                        {cooldownSec > 0 && (
+                            <span className="px-2 py-0.5 rounded-full bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 text-[10px] font-mono animate-pulse">
+                                ⏳ Chờ {cooldownSec}s
+                            </span>
                         )}
                     </div>
+                </div>
 
-                    {currentQuickEntry && (
-                        <div className="flex flex-wrap items-center gap-2 shrink-0">
-                            <button
-                                type="button"
-                                onClick={handleQuickCopyAndNext}
-                                className="px-5 py-3 rounded-2xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-zinc-950 font-black text-xs sm:text-sm shadow-[0_0_20px_rgba(245,158,11,0.3)] cursor-pointer transition-all"
-                            >
-                                📋 Copy &amp; Qua Mã Tiếp
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setCarouselIdx((i) => i + 1)}
-                                className="px-3.5 py-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 font-bold text-xs cursor-pointer"
-                            >
-                                ⏭️ Bỏ Qua
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => handleMarkHiddenExpired(currentQuickEntry.code)}
-                                title="Nếu game báo Redeem code has expired, bấm để ẩn khỏi vòng lặp"
-                                className="px-3 py-3 rounded-2xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 font-bold text-xs cursor-pointer"
-                            >
-                                ⚠️ Hết Hạn
-                            </button>
+                {loading ? (
+                    <div className="h-32 rounded-xl bg-zinc-950/70 border border-zinc-800 flex items-center justify-center text-sm text-zinc-400">
+                        Đang đồng bộ danh sách mã mới nhất...
+                    </div>
+                ) : currentQuickEntry ? (
+                    <button
+                        type="button"
+                        onClick={handleQuickCopyAndNext}
+                        className="w-full py-9 px-4 rounded-xl bg-gradient-to-b from-[#13202a] to-[#0f1922] hover:from-[#172834] hover:to-[#12202b] border border-cyan-500/25 hover:border-cyan-400/50 transition-all cursor-pointer text-center group"
+                    >
+                        <div className="text-3xl sm:text-4xl font-black tracking-widest font-mono text-white group-hover:text-amber-300 transition-colors">
+                            {currentQuickEntry.code}
                         </div>
-                    )}
+                        <div className="text-xs text-zinc-400 mt-2">
+                            {copiedCode === currentQuickEntry.code.toUpperCase()
+                                ? '✓ Đã sao chép! Đang chuyển sang mã tiếp theo...'
+                                : 'Nhấp vào đây để sao chép mã này và chuyển sang mã tiếp theo'}
+                        </div>
+                    </button>
+                ) : (
+                    <div className="py-8 rounded-xl bg-emerald-950/20 border border-emerald-500/30 text-center text-sm font-bold text-emerald-300">
+                        🎉 Đã nhập hết toàn bộ {totalActive} mã đang hoạt động!
+                    </div>
+                )}
+
+                {/* Prev / Mark previous expired / Next bar */}
+                <div className="flex items-center gap-2">
+                    <button
+                        type="button"
+                        onClick={() => setCarouselIdx((i) => (unusedActiveCodes.length ? (i - 1 + unusedActiveCodes.length) % unusedActiveCodes.length : 0))}
+                        disabled={unusedActiveCodes.length <= 1}
+                        className="w-10 h-9 rounded-lg bg-zinc-950 hover:bg-zinc-900 border border-zinc-800 text-zinc-300 font-bold cursor-pointer disabled:opacity-40"
+                    >
+                        ‹
+                    </button>
+                    <button
+                        type="button"
+                        onClick={handleReportPrevExpired}
+                        disabled={!lastQuickCopiedCode && !currentQuickCodeUpper}
+                        className="flex-1 h-9 rounded-lg bg-zinc-950 hover:bg-rose-950/40 border border-zinc-800 hover:border-rose-500/40 text-xs font-bold text-rose-400/90 cursor-pointer disabled:opacity-40 transition-colors"
+                    >
+                        {lastQuickCopiedCode
+                            ? `Mã trước (${lastQuickCopiedCode}) đã hết hạn`
+                            : 'Mã này đã hết hạn (Ẩn tạm)'}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setCarouselIdx((i) => i + 1)}
+                        disabled={unusedActiveCodes.length <= 1}
+                        className="w-10 h-9 rounded-lg bg-zinc-950 hover:bg-zinc-900 border border-zinc-800 text-zinc-300 font-bold cursor-pointer disabled:opacity-40"
+                    >
+                        ›
+                    </button>
                 </div>
             </div>
 
             {/* COMPARE LIST DRAWER */}
             {showCompare && (
-                <div className="rounded-3xl bg-zinc-900/80 border border-cyan-500/35 p-5 space-y-4">
+                <div className="rounded-2xl bg-zinc-900/80 border border-cyan-500/35 p-4 space-y-3">
                     <div className="flex items-center justify-between gap-3">
                         <div>
-                            <h3 className="text-sm font-black text-cyan-300">⚖️ Đối Chiếu Danh Sách Code Bạn Đã Lưu</h3>
+                            <h3 className="text-sm font-black text-cyan-300">⚖️ Đối Chiếu Danh Sách Code</h3>
                             <p className="text-xs text-zinc-400">
-                                Dán các mã bạn từng ghi chú vào đây (mỗi dòng 1 mã hoặc cách nhau dấu cách/phẩy) để kiểm tra mã nào còn thiếu hay đã hết hạn.
+                                Dán list code bạn đang theo dõi (cách nhau bằng dòng mới, dấu cách hoặc dấu phẩy) để xem mã nào mới, trùng hoặc hết hạn.
                             </p>
                         </div>
-                        <button
-                            type="button"
-                            onClick={() => setShowCompare(false)}
-                            className="text-xs text-zinc-400 hover:text-white cursor-pointer"
-                        >
+                        <button type="button" onClick={() => setShowCompare(false)} className="text-xs text-zinc-400 hover:text-white cursor-pointer">
                             ✕ Đóng
                         </button>
                     </div>
@@ -579,27 +766,27 @@ export default function GiftcodeTab({ userId }: Props) {
                         rows={4}
                         value={compareText}
                         onChange={(e) => setCompareText(e.target.value)}
-                        placeholder="Ví dụ: YM4HTEP6H8&#10;WEJQM7HX8P&#10;WWM1114PARTY..."
-                        className="w-full rounded-2xl bg-zinc-950 border border-zinc-800 p-3 text-xs font-mono text-zinc-100 focus:outline-none focus:border-cyan-500/60"
+                        placeholder="Ví dụ: YM4HTEP6H8&#10;WEJQM7HX8P..."
+                        className="w-full rounded-xl bg-zinc-950 border border-zinc-800 p-3 text-xs font-mono text-zinc-100 focus:outline-none focus:border-cyan-500/60"
                     />
                     {compareResult && (
                         <div className="space-y-3">
                             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                                <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25">
+                                <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25">
                                     <div className="text-zinc-400 text-[10px] uppercase font-bold">Trùng mã đang sống</div>
-                                    <div className="text-lg font-black text-emerald-300">{compareResult.matchedActive.length}</div>
+                                    <div className="text-base font-black text-emerald-300">{compareResult.matchedActive.length}</div>
                                 </div>
-                                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25">
-                                    <div className="text-zinc-400 text-[10px] uppercase font-bold">Mã còn thiếu (nên nhập)</div>
-                                    <div className="text-lg font-black text-amber-300">{compareResult.missingFromPasted.length}</div>
+                                <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25">
+                                    <div className="text-zinc-400 text-[10px] uppercase font-bold">Mã còn thiếu</div>
+                                    <div className="text-base font-black text-amber-300">{compareResult.missingFromPasted.length}</div>
                                 </div>
-                                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/25">
+                                <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/25">
                                     <div className="text-zinc-400 text-[10px] uppercase font-bold">Đã hết hạn</div>
-                                    <div className="text-lg font-black text-rose-300">{compareResult.matchedExpired.length}</div>
+                                    <div className="text-base font-black text-rose-300">{compareResult.matchedExpired.length}</div>
                                 </div>
-                                <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
-                                    <div className="text-zinc-400 text-[10px] uppercase font-bold">Không nằm trong list</div>
-                                    <div className="text-lg font-black text-zinc-300">{compareResult.unknown.length}</div>
+                                <div className="p-2.5 rounded-xl bg-zinc-950 border border-zinc-800">
+                                    <div className="text-zinc-400 text-[10px] uppercase font-bold">Ngoài danh sách</div>
+                                    <div className="text-base font-black text-zinc-300">{compareResult.unknown.length}</div>
                                 </div>
                             </div>
                             <div className="flex flex-wrap gap-2">
@@ -607,9 +794,9 @@ export default function GiftcodeTab({ userId }: Props) {
                                     <button
                                         type="button"
                                         onClick={handleMarkComparedUsed}
-                                        className="px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-xs font-bold text-emerald-200 cursor-pointer"
+                                        className="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-xs font-bold text-emerald-200 cursor-pointer"
                                     >
-                                        ✅ Đánh dấu {compareResult.matchedActive.length} mã trùng là Đã Nhập
+                                        ✅ Đánh dấu {compareResult.matchedActive.length} mã trùng là Đã dùng
                                     </button>
                                 )}
                                 {compareResult.missingFromPasted.length > 0 && (
@@ -617,9 +804,9 @@ export default function GiftcodeTab({ userId }: Props) {
                                         type="button"
                                         onClick={async () => {
                                             await copyText(compareResult.missingFromPasted.join('\n'));
-                                            showToast(`Đã copy ${compareResult.missingFromPasted.length} mã bạn còn thiếu!`);
+                                            showToast(`Đã copy ${compareResult.missingFromPasted.length} mã còn thiếu!`);
                                         }}
-                                        className="px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-xs font-bold text-amber-200 cursor-pointer"
+                                        className="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-xs font-bold text-amber-200 cursor-pointer"
                                     >
                                         📋 Copy {compareResult.missingFromPasted.length} mã còn thiếu
                                     </button>
@@ -632,188 +819,135 @@ export default function GiftcodeTab({ userId }: Props) {
 
             {/* GUIDE & ERROR EXPLANATIONS */}
             {showGuide && (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                    <div className="rounded-3xl bg-zinc-900/70 border border-zinc-800 p-5 space-y-2.5 text-xs">
-                        <h3 className="text-sm font-black text-amber-300">📜 Cách Nhập Giftcode Where Winds Meet</h3>
-                        <ol className="list-decimal list-inside space-y-1.5 text-zinc-300">
-                            <li>Đạt tối thiểu <b>Cấp 5 (Level 5)</b> mới mở khóa tính năng nhập code.</li>
-                            <li>Mở <b>Cài đặt (Settings)</b> — biểu tượng bánh răng góc phải.</li>
-                            <li>Chuyển sang tab <b>Other (Khác)</b> → chọn <b>Exchange Code</b>.</li>
-                            <li>Dán mã vừa sao chép từ Tàng Bảo Các rồi xác nhận.</li>
-                            <li>Mở <b>Hộp Thư (Mail)</b> trong game để nhận quà.</li>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                    <div className="rounded-2xl bg-zinc-900/75 border border-zinc-800 p-4 space-y-2 text-xs">
+                        <h3 className="text-sm font-black text-amber-300">📜 Cách Nhập Code Where Winds Meet</h3>
+                        <ol className="list-decimal list-inside space-y-1 text-zinc-300">
+                            <li>Đạt tối thiểu <b>Cấp 5</b> mới mở khóa đổi code.</li>
+                            <li>Mở <b>Cài đặt (Settings)</b> → chọn tab <b>Other (Khác)</b> → <b>Exchange Code</b>.</li>
+                            <li>Dán mã và xác nhận, sau đó nhận quà trong <b>Hộp Thư (Mail)</b>.</li>
                         </ol>
-                        <p className="text-[11px] text-cyan-300/90 pt-1">
-                            💡 Mẹo iPhone / iPad: Vào Cài đặt iOS → tìm <b>Where Winds Meet</b> → bật <b>Paste from Other Apps = Allow</b> để đỡ bị hỏi quyền dán mỗi mã.
+                        <p className="text-[11px] text-cyan-300/90">
+                            💡 Mẹo iOS: Vào Cài đặt iPhone/iPad → Where Winds Meet → bật <b>Paste from Other Apps = Allow</b>.
                         </p>
                     </div>
-
-                    <div className="rounded-3xl bg-zinc-900/70 border border-zinc-800 p-5 space-y-2.5 text-xs">
-                        <h3 className="text-sm font-black text-rose-300">❓ Giải Thích 4 Thông Báo Lỗi Hay Gặp</h3>
-                        <div className="space-y-2 text-zinc-300">
-                            <div>
-                                <b className="text-amber-300">Already used Redeem Code of the same type:</b> Tài khoản của bạn đã nhận code này/cùng đợt rồi (với người khác vẫn dùng được).
-                            </div>
-                            <div>
-                                <b className="text-cyan-300">Operated too frequently. Please try again later:</b> Game giới hạn <b>3 giây</b> giữa mỗi lần nhập code — chờ 3s bấm lại, code không bị lỗi.
-                            </div>
-                            <div>
-                                <b className="text-rose-300">Redeem code has expired:</b> Mã đã hết hạn sử dụng chung.
-                            </div>
-                            <div>
-                                <b className="text-rose-300">Attempts used up:</b> Mã giới hạn lượt đã hết lượt toàn server.
-                            </div>
-                        </div>
+                    <div className="rounded-2xl bg-zinc-900/75 border border-zinc-800 p-4 space-y-1.5 text-xs text-zinc-300">
+                        <h3 className="text-sm font-black text-rose-300">❓ 4 Thông Báo Lỗi Hay Gặp</h3>
+                        <div><b className="text-amber-300">Already used Redeem Code of the same type:</b> Acc bạn đã nhận mã này rồi.</div>
+                        <div><b className="text-cyan-300">Operated too frequently:</b> Cooldown <b>3 giây</b> giữa 2 lần nhập, đợi 3s bấm lại.</div>
+                        <div><b className="text-rose-300">Redeem code has expired:</b> Mã đã hết hạn dùng.</div>
+                        <div><b className="text-rose-300">Attempts used up:</b> Mã giới hạn lượt đã hết lượt toàn server.</div>
                     </div>
                 </div>
             )}
 
-            {/* FILTER TABS & SEARCH */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-                <div className="flex flex-wrap gap-2">
+            {/* SEARCH + 4 FILTER BUTTONS MIRRORING SCREENSHOT */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <input
+                    type="text"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Tìm mã hoặc tag (vd: december)..."
+                    className="w-full sm:w-72 rounded-xl bg-zinc-950 border border-zinc-800 px-3.5 py-2 text-xs text-zinc-100 focus:outline-none focus:border-cyan-500/50"
+                />
+
+                <div className="inline-flex flex-wrap rounded-xl bg-zinc-950 border border-zinc-800 p-1 gap-1">
                     {[
-                        { key: 'unused', label: `Chưa Nhập (${unusedActiveCodes.length})` },
-                        { key: 'new', label: `Mới (${newActiveCodes.length})` },
-                        { key: 'all', label: `Đang Hoạt Động (${activeList.length})` },
-                        { key: 'used', label: `Đã Nhập (${usedActiveCodes.length})` },
-                        { key: 'expired', label: `Đã Hết Hạn (${expiredList.length})` },
+                        { key: 'all', label: 'Tất cả' },
+                        { key: 'unused', label: 'Chưa dùng' },
+                        { key: 'used', label: 'Đã dùng' },
+                        { key: 'expired', label: 'Hết hạn' },
                     ].map((tab) => (
                         <button
                             key={tab.key}
                             type="button"
                             onClick={() => setFilter(tab.key as FilterMode)}
-                            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                                 filter === tab.key
-                                    ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                                    : 'bg-zinc-900/70 text-zinc-400 border-zinc-800 hover:text-zinc-200'
+                                    ? 'bg-zinc-100 text-zinc-950 shadow'
+                                    : 'text-zinc-400 hover:text-zinc-100'
                             }`}
                         >
                             {tab.label}
                         </button>
                     ))}
                 </div>
-
-                <input
-                    type="text"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="🔍 Tìm mã hoặc tag (vd: december)..."
-                    className="w-full md:w-72 rounded-xl bg-zinc-950 border border-zinc-800 px-3.5 py-2 text-xs text-zinc-100 focus:outline-none focus:border-amber-500/50"
-                />
             </div>
 
-            {/* CODE GRID */}
+            {/* SECTIONS */}
             {loading ? (
-                <div className="rounded-3xl bg-zinc-900/40 border border-zinc-800 p-10 text-center text-sm text-zinc-400">
-                    Đang tải kho Giftcode Where Winds Meet...
+                <div className="rounded-2xl bg-zinc-900/40 border border-zinc-800 p-8 text-center text-sm text-zinc-400">
+                    Đang tải dữ liệu Giftcode...
                 </div>
-            ) : visibleEntries.length === 0 ? (
-                <div className="rounded-3xl bg-zinc-900/40 border border-zinc-800 p-10 text-center text-sm text-zinc-400">
-                    Không có mã nào khớp bộ lọc hiện tại.
+            ) : filter === 'expired' ? (
+                <div className="space-y-2.5">
+                    <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-zinc-200">Đã xác nhận hết hạn ({expiredFiltered.length})</span>
+                        <span className="text-zinc-500">Kho lưu trữ tham khảo</span>
+                    </div>
+                    {visibleExpiredEntries.length === 0 ? (
+                        <div className="rounded-2xl bg-zinc-900/40 border border-zinc-800 p-8 text-center text-sm text-zinc-400">
+                            Không có mã hết hạn nào khớp tìm kiếm.
+                        </div>
+                    ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+                            {visibleExpiredEntries.map((entry) => renderCompactCard(entry, { isExpiredView: true }))}
+                        </div>
+                    )}
+                    {expiredFiltered.length > expiredLimit && (
+                        <div className="flex justify-center pt-2">
+                            <button
+                                type="button"
+                                onClick={() => setExpiredLimit((n) => n + 60)}
+                                className="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-bold text-zinc-200 cursor-pointer"
+                            >
+                                Xem thêm ({expiredFiltered.length - expiredLimit} mã cũ)
+                            </button>
+                        </div>
+                    )}
                 </div>
             ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                    {visibleEntries.map((entry) => {
-                        const upper = entry.code.toUpperCase();
-                        const isUsed = usedSet.has(upper);
-                        const isExpiredView = filter === 'expired';
-                        const isNew = !isExpiredView && newSinceVisitSet.has(upper);
-                        const isCopied = copiedCode === upper;
-
-                        return (
-                            <div
-                                key={`${filter}_${upper}`}
-                                className={`rounded-2xl border p-4 transition-all flex flex-col justify-between gap-3 ${
-                                    isExpiredView
-                                        ? 'bg-zinc-950/60 border-zinc-800/70 opacity-75'
-                                        : isUsed
-                                            ? 'bg-zinc-900/40 border-emerald-500/25 opacity-80'
-                                            : 'bg-zinc-900/75 border-zinc-800 hover:border-amber-500/45'
-                                }`}
-                            >
-                                <div className="flex items-start justify-between gap-2">
-                                    <button
-                                        type="button"
-                                        onClick={() => handleCopySingle(upper, !isExpiredView)}
-                                        className="text-left group cursor-pointer"
-                                        title="Bấm để sao chép & đánh dấu Đã Nhập"
-                                    >
-                                        <div className={`font-mono font-black text-base tracking-wider transition-colors ${
-                                            isCopied
-                                                ? 'text-emerald-300'
-                                                : isUsed
-                                                    ? 'line-through text-zinc-500'
-                                                    : 'text-amber-300 group-hover:text-amber-200'
-                                        }`}>
-                                            {upper}
-                                        </div>
-                                        <div className="text-[11px] text-zinc-500 mt-0.5">
-                                            {isCopied ? '✓ Đã sao chép!' : 'Bấm mã để copy nhanh'}
-                                        </div>
-                                    </button>
-
-                                    <div className="flex flex-wrap justify-end gap-1">
-                                        {isNew && (
-                                            <span className="px-2 py-0.5 rounded-full bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 text-[10px] font-black">
-                                                MỚI
-                                            </span>
-                                        )}
-                                        {(entry.tags || []).slice(0, 2).map((tag) => (
-                                            <span
-                                                key={tag}
-                                                className="px-2 py-0.5 rounded-full bg-zinc-800 border border-zinc-700 text-zinc-300 text-[10px] font-semibold"
-                                            >
-                                                {tag}
-                                            </span>
-                                        ))}
-                                    </div>
-                                </div>
-
-                                <div className="flex items-center justify-between gap-2 pt-2 border-t border-zinc-800/70 text-[11px] text-zinc-400">
-                                    <div>
-                                        {isExpiredView ? (
-                                            <span>Hết hạn: {formatDateVi(entry.expiredAt || entry.expiresAt)}</span>
-                                        ) : entry.expiresAt ? (
-                                            <span>Hạn: <b className="text-amber-300/90">{formatDateVi(entry.expiresAt)}</b></span>
-                                        ) : (
-                                            <span>Thêm: {formatDateVi(entry.addedAt)}</span>
-                                        )}
-                                    </div>
-
-                                    {!isExpiredView && (
-                                        <button
-                                            type="button"
-                                            onClick={() => handleToggleUsed(upper)}
-                                            className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer border transition-colors ${
-                                                isUsed
-                                                    ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300 hover:bg-zinc-800'
-                                                    : 'bg-zinc-950 border-zinc-700 text-zinc-300 hover:border-amber-500/40 hover:text-amber-300'
-                                            }`}
-                                        >
-                                            {isUsed ? '✓ Đã Nhập' : 'Đánh dấu đã nhập'}
-                                        </button>
-                                    )}
-                                </div>
+                <div className="space-y-5">
+                    {newGroupEntries.length > 0 && (
+                        <div className="space-y-2">
+                            <div className="flex items-center justify-between text-xs">
+                                <span className="font-bold text-zinc-100">Mã mới ({newGroupEntries.length})</span>
+                                <span className="text-zinc-400">
+                                    {hasBaselineVisit ? 'Đã thêm từ lần truy cập trước' : 'Mới cập nhật trong 72 giờ qua'}
+                                </span>
                             </div>
-                        );
-                    })}
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+                                {newGroupEntries.map((entry) => renderCompactCard(entry, { isNewHighlight: true }))}
+                            </div>
+                        </div>
+                    )}
+
+                    <div className="space-y-2">
+                        <div className="flex items-center justify-between text-xs">
+                            <span className="font-bold text-zinc-100">
+                                {filter === 'used' ? `Mã đã dùng (${regularGroupEntries.length})` : `Mã đang hoạt động (${regularGroupEntries.length})`}
+                            </span>
+                            <span className="text-zinc-400">Mã đã dùng được gạch ngang đánh dấu</span>
+                        </div>
+                        {regularGroupEntries.length === 0 && newGroupEntries.length === 0 ? (
+                            <div className="rounded-2xl bg-zinc-900/40 border border-zinc-800 p-8 text-center text-sm text-zinc-400">
+                                Không có mã nào khớp bộ lọc hiện tại.
+                            </div>
+                        ) : regularGroupEntries.length === 0 ? (
+                            <div className="rounded-xl bg-zinc-900/30 border border-zinc-800/70 p-4 text-center text-xs text-zinc-500">
+                                Tất cả mã khớp đều đang nằm ở mục Mã mới phía trên.
+                            </div>
+                        ) : (
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+                                {regularGroupEntries.map((entry) => renderCompactCard(entry))}
+                            </div>
+                        )}
+                    </div>
                 </div>
             )}
 
-            {filter === 'expired' && filteredEntries.length > expiredLimit && (
-                <div className="flex justify-center">
-                    <button
-                        type="button"
-                        onClick={() => setExpiredLimit((n) => n + 60)}
-                        className="px-5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-bold text-zinc-200 cursor-pointer"
-                    >
-                        Xem thêm ({filteredEntries.length - expiredLimit} mã cũ nữa)
-                    </button>
-                </div>
-            )}
-
-            {/* SOURCE ATTRIBUTION FOOTER */}
             <div className="text-center text-[11px] text-zinc-500 pt-2">
-                Dữ liệu mã đổi thưởng cập nhật tự động từ cộng đồng{' '}
+                Dữ liệu thời gian hết hạn &amp; ngày thêm đồng bộ trực tiếp từ{' '}
                 <a
                     href="https://codes.yar.gg/"
                     target="_blank"
@@ -821,8 +955,8 @@ export default function GiftcodeTab({ userId }: Props) {
                     className="text-amber-400/90 hover:text-amber-300 underline"
                 >
                     codes.yar.gg ↗
-                </a>{' '}
-                • Bạn có mã mới muốn đóng góp cho toàn cầu có thể gửi trực tiếp tại trang nguồn.
+                </a>
+                .
             </div>
         </section>
     );
