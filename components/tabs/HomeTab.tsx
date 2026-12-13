@@ -64,18 +64,31 @@ export default function HomeTab({
 
     return (
         <section className="w-full animate-in fade-in zoom-in-95 duration-500 space-y-8">
-            {/* BANNER CHÀO MỪNG (ĐÃ BỎ LỚP NỀN ĐEN ĐẶC to-black) */}
+            {/* BANNER CHÀO MỪNG VỚI HÌNH NỀN THANH LONG */}
             <div
-                className="relative w-full rounded-3xl overflow-hidden shadow-2xl border border-cyan-500/30 backdrop-blur-md"
+                className="relative w-full rounded-3xl overflow-hidden shadow-2xl border border-cyan-500/30 bg-[#090d16]"
                 style={{
-                    background: "linear-gradient(135deg, rgba(8, 47, 73, 0.55) 0%, rgba(15, 23, 42, 0.65) 50%, rgba(6, 78, 59, 0.4) 100%)",
-                    boxShadow: "0 0 50px -10px rgba(6, 182, 212, 0.2)"
+                    boxShadow: "0 0 50px -10px rgba(6, 182, 212, 0.25)"
                 }}
             >
+                {/* Ảnh nền Chính Điện Thanh Long (Tạo tĩnh trong public/banner_chinh_dien.jpg) */}
+                <div
+                    aria-hidden="true"
+                    className="absolute inset-0 bg-cover bg-right md:bg-center opacity-85 pointer-events-none"
+                    style={{ backgroundImage: "url('/banner_chinh_dien.jpg')" }}
+                />
+                {/* Lớp phủ chuyển sắc giữ chữ bên trái sắc nét, mở sáng vùng Rồng bên phải */}
+                <div
+                    aria-hidden="true"
+                    className="absolute inset-0 pointer-events-none"
+                    style={{
+                        background: "linear-gradient(90deg, rgba(9, 13, 22, 0.92) 0%, rgba(9, 13, 22, 0.72) 45%, rgba(8, 47, 73, 0.28) 78%, rgba(9, 13, 22, 0.45) 100%)"
+                    }}
+                />
                 {/* Ánh sáng trang trí góc phải Banner */}
                 <div
                     className="absolute -top-24 -right-24 w-96 h-96 rounded-full pointer-events-none blur-3xl"
-                    style={{ background: "radial-gradient(circle, rgba(245, 158, 11, 0.22) 0%, transparent 70%)" }}
+                    style={{ background: "radial-gradient(circle, rgba(245, 158, 11, 0.18) 0%, transparent 70%)" }}
                 />
 
                 <div className="relative z-10 p-8 md:p-12 flex flex-col md:flex-row items-center justify-between gap-6">

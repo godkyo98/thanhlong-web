@@ -1,3 +1,4 @@
+/* eslint-disable @next/next/no-img-element */
 // components/layout/Header.tsx
 import React from 'react';
 
@@ -32,7 +33,11 @@ export default function Header({
                     onClick={() => setActiveTab('home')}
                     className="flex items-center gap-3 cursor-pointer group"
                 >
-                    <span className="text-2xl group-hover:scale-110 transition-transform">🐉</span>
+                    <img
+                        src="/icon.png"
+                        alt="Thanh Long"
+                        className="w-8 h-8 sm:w-9 sm:h-9 object-contain shrink-0 group-hover:scale-110 transition-transform drop-shadow-[0_0_8px_rgba(34,211,238,0.35)]"
+                    />
                     <h1 className="text-lg sm:text-xl font-black tracking-widest text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-500">
                         ĐẠI ĐIỆN THANH LONG
                     </h1>
